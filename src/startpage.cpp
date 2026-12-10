@@ -2,6 +2,7 @@
 #include "library.h"
 #include "browserwindow.h"
 #include "defaultbrowser.h"
+#include "downloads.h"
 #include "extensions.h"
 #include "searchengine.h"
 #include "language.h"
@@ -12,6 +13,8 @@
 
 #include <QApplication>
 #include <QDate>
+#include <QDesktopServices>
+#include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QStandardPaths>
@@ -37,6 +40,7 @@ constexpr int kPage = 150; // visits per batch (the rest on scroll)
 // Pages served by library.html.
 constexpr char kHistoryPage[] = "historial";
 constexpr char kBookmarksPage[] = "marcadores";
+constexpr char kDownloadsPage[] = "descargas";
 constexpr char kImportPage[] = "importar";
 constexpr char kExtensionsPage[] = "extensiones";
 constexpr char kSettingsPage[] = "configuracion";
@@ -150,6 +154,11 @@ QUrl StartPage::bookmarksUrl()
     return pageUrl(kBookmarksPage);
 }
 
+QUrl StartPage::downloadsUrl()
+{
+    return pageUrl(kDownloadsPage);
+}
+
 QUrl StartPage::extensionsUrl()
 {
     return pageUrl(kExtensionsPage);
@@ -165,7 +174,7 @@ bool StartPage::isLibraryPage(const QUrl &url)
     if (url.scheme() != QLatin1String(kScheme))
         return false;
     const QString path = url.path();
-    for (const char *page : {kHistoryPage, kBookmarksPage, kImportPage, kExtensionsPage, kSettingsPage}) {
+    for (const char *page : {kHistoryPage, kBookmarksPage, kDownloadsPage, kImportPage, kExtensionsPage, kSettingsPage}) {
         if (path == QLatin1String(page))
             return true;
     }
@@ -175,7 +184,7 @@ bool StartPage::isLibraryPage(const QUrl &url)
 void StartPage::requestStarted(SchemeJob *job)
 {
     const QString path = job->requestUrl().path();
-    if (path.startsWith(QLatin1String("api/")) || path == QLatin1String("favicon")) {
+    if (path.startsWith(QLatin1String("api/")) || path == QLatin1String("favicon") || path == QLatin1String("fileicon")) {
         // Internal pages only: they send the key and never come from a website.
         const QString initiator = job->initiator().scheme();
         const bool fromWeb = !initiator.isEmpty() && initiator != QLatin1String(kScheme);
@@ -183,7 +192,12 @@ void StartPage::requestStarted(SchemeJob *job)
             job->fail(SchemeJob::RequestDenied);
             return;
         }
-        path == QLatin1String("favicon") ? favicon(job) : api(job, path.mid(4));
+        if (path == QLatin1String("favicon"))
+            favicon(job);
+        else if (path == QLatin1String("fileicon"))
+            fileIcon(job);
+        else
+            api(job, path.mid(4));
         return;
     }
     if (path == QLatin1String("inicio")) {
@@ -311,6 +325,8 @@ void StartPage::api(SchemeJob *job, const QString &call)
         importBookmarks(job);
     } else if (call == QLatin1String("bookmarks/export")) {
         exportBookmarks(job);
+    } else if (call == QLatin1String("downloads") || call.startsWith(QLatin1String("downloads/"))) {
+        downloads(job, call, arg);
     } else if (call == QLatin1String("ext") || call.startsWith(QLatin1String("ext/"))) {
         extensions(job, call, arg);
     } else {
@@ -374,6 +390,89 @@ void StartPage::favicon(SchemeJob *job)
         return;
     }
     job->reply("image/png", Library::pngData(icon, 32));
+}
+
+void StartPage::fileIcon(SchemeJob *job)
+{
+    // A download's icon: its file type's (see Download::icon).
+    const Download *d = Downloads::instance()->find(
+        QUrlQuery(job->requestUrl()).queryItemValue(QStringLiteral("id")).toInt());
+    const QByteArray png = d && Downloads::instance()->visibleTo(m_profile).contains(d)
+                               ? Library::pngData(d->icon(), 32) : QByteArray();
+    if (png.isEmpty())
+        job->fail(SchemeJob::UrlNotFound);
+    else
+        job->reply("image/png", png);
+}
+
+void StartPage::downloads(SchemeJob *job, const QString &call, const Args &arg)
+{
+    // This profile's downloads: an incognito window's page sees only its own.
+    Downloads *all = Downloads::instance();
+    const QList<Download *> visible = all->visibleTo(m_profile);
+    if (call == QLatin1String("downloads")) {
+        QJsonArray items;
+        for (auto it = visible.crbegin(); it != visible.crend(); ++it) { // newest first
+            const Download *d = *it;
+            static const char *const states[] = {"progress", "completed", "cancelled", "interrupted"};
+            items.append(QJsonObject{{QStringLiteral("id"), d->id()},
+                                     {QStringLiteral("name"), d->fileName()},
+                                     {QStringLiteral("path"), QDir::toNativeSeparators(d->path())},
+                                     {QStringLiteral("url"), d->url().toString()},
+                                     {QStringLiteral("state"), QLatin1String(states[d->state()])},
+                                     {QStringLiteral("paused"), d->isPaused()},
+                                     {QStringLiteral("exists"), d->fileExists()},
+                                     {QStringLiteral("received"), double(d->receivedBytes())},
+                                     {QStringLiteral("total"), double(d->totalBytes())},
+                                     {QStringLiteral("speed"), double(d->bytesPerSecond())},
+                                     {QStringLiteral("started"), double(d->started().toSecsSinceEpoch())},
+                                     {QStringLiteral("sizeText"), formatBytes(d->totalBytes() > 0 ? d->totalBytes() : d->receivedBytes())},
+                                     {QStringLiteral("receivedText"), formatBytes(d->receivedBytes())},
+                                     {QStringLiteral("speedText"), formatBytes(d->bytesPerSecond())}});
+        }
+        replyJson(job, items);
+        return;
+    }
+    if (call == QLatin1String("downloads/clear")) {
+        all->removeFinished(visible);
+        replyOk(job);
+        return;
+    }
+    if (call == QLatin1String("downloads/folder")) {
+        QDesktopServices::openUrl(QUrl::fromLocalFile(WebProfile::downloadPath()));
+        replyOk(job);
+        return;
+    }
+    Download *d = all->find(arg("id").toInt());
+    if (!d || !visible.contains(d)) {
+        job->fail(SchemeJob::UrlNotFound);
+        return;
+    }
+    if (call == QLatin1String("downloads/pause")) {
+        d->pause();
+    } else if (call == QLatin1String("downloads/resume")) {
+        d->resume();
+    } else if (call == QLatin1String("downloads/cancel")) {
+        d->cancel();
+    } else if (call == QLatin1String("downloads/remove")) {
+        all->remove(d);
+    } else if (call == QLatin1String("downloads/open")) {
+        if (d->fileExists())
+            QDesktopServices::openUrl(QUrl::fromLocalFile(d->path()));
+    } else if (call == QLatin1String("downloads/show")) {
+        if (d->fileExists())
+            showInFolder(d->path());
+        else
+            QDesktopServices::openUrl(QUrl::fromLocalFile(d->directory()));
+    } else if (call == QLatin1String("downloads/retry")) {
+        const QUrl url = d->url();
+        all->remove(d);
+        BrowserWindow::startDownload(m_profile, url);
+    } else {
+        job->fail(SchemeJob::UrlNotFound);
+        return;
+    }
+    replyOk(job);
 }
 
 void StartPage::extensions(SchemeJob *job, const QString &call, const Args &arg)

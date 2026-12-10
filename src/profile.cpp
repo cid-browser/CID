@@ -21,7 +21,9 @@ void configure(WebProfile *profile)
 
     // Is the page playing sound or video? Background tabs are frozen unless they are
     // (see WebView::checkBusy). Media elements not in the page (new Audio()) and Web
-    // Audio count too.
+    // Audio count too. So does sound that stopped less than a minute ago: between two songs
+    // of a playlist (a YouTube mix) nothing plays, and a tab frozen then would never load
+    // the next one.
     profile->insertScript({QStringLiteral("cid-media-watch"), QStringLiteral(R"JS(
 (() => {
   if (window.__cidPlaying) return;
@@ -34,10 +36,25 @@ void configure(WebProfile *profile)
     window[name] = class extends Base { constructor(...args) { super(...args); contexts.add(new WeakRef(this)); } };
   }
   const audible = (m) => m && !m.paused && !m.muted && m.volume > 0;
-  Object.defineProperty(window, '__cidPlaying', { value: () => {
+  const GRACE_MS = 60000;
+  let lastSound = 0; // when something was last heard playing
+  // A song that ends or is paused between two checks.
+  for (const type of ['pause', 'ended', 'emptied'])
+    document.addEventListener(type, (e) => {
+      const m = e.target;
+      if (m instanceof HTMLMediaElement && !m.muted && m.volume > 0) lastSound = Date.now();
+    }, true);
+  const playing = () => {
     for (const ref of media) { const m = ref.deref(); if (!m) media.delete(ref); else if (audible(m)) return true; }
     for (const ref of contexts) { const c = ref.deref(); if (!c) contexts.delete(ref); else if (c.state === 'running') return true; }
     return [...document.querySelectorAll('video, audio')].some(audible);
+  };
+  Object.defineProperty(window, '__cidPlaying', { value: () => {
+    if (playing()) {
+      lastSound = Date.now();
+      return true;
+    }
+    return Date.now() - lastSound < GRACE_MS;
   } });
 })();
 )JS"), false, false});

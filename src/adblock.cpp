@@ -101,13 +101,19 @@ QString scriptletsPath()
     return filtersDir() + QStringLiteral("/scriptlets.json");
 }
 
-std::vector<scriptlets::Scriptlet> readScriptletLibrary()
+// The library as saved: {"scriptlets": [...], "redirects": [...]}.
+QJsonObject readLibrary()
 {
-    std::vector<scriptlets::Scriptlet> library;
     QFile file(scriptletsPath());
     if (!file.open(QIODevice::ReadOnly))
-        return library;
-    const QJsonArray all = QJsonDocument::fromJson(file.readAll()).object().value(QStringLiteral("scriptlets")).toArray();
+        return {};
+    return QJsonDocument::fromJson(file.readAll()).object();
+}
+
+std::vector<scriptlets::Scriptlet> readScriptletLibrary(const QJsonObject &json)
+{
+    std::vector<scriptlets::Scriptlet> library;
+    const QJsonArray all = json.value(QStringLiteral("scriptlets")).toArray();
     auto strings = [](const QJsonValue &v) {
         std::vector<std::string> out;
         for (const QJsonValue &s : v.toArray())
@@ -126,6 +132,29 @@ std::vector<scriptlets::Scriptlet> readScriptletLibrary()
             library.push_back(std::move(s));
     }
     return library;
+}
+
+// uBlock's redirect resources ("noop.js", "1x1.gif"…), into rules.resources; ids: each
+// name and alias, as $redirect= gives it, to its Pattern::resource.
+void readResources(const QJsonObject &json, AdBlock::Rules &rules, QHash<QByteArray, quint16> &ids)
+{
+    for (const QJsonValue &v : json.value(QStringLiteral("redirects")).toArray()) {
+        const QJsonObject o = v.toObject();
+        const QByteArray name = o.value(QStringLiteral("name")).toString().toUtf8();
+        // "image/gif;base64": the body is in base64 (the stubs say it twice).
+        const QString type = o.value(QStringLiteral("contentType")).toString();
+        const QByteArray body = o.value(QStringLiteral("body")).toString().toUtf8();
+        AdBlock::Redirect r;
+        r.mimeType = type.section(QLatin1Char(';'), 0, 0).trimmed().toLatin1();
+        r.body = type.contains(QLatin1String(";base64")) ? QByteArray::fromBase64(body) : body;
+        if (name.isEmpty() || r.mimeType.isEmpty() || rules.resources.size() >= AdBlock::kNoRedirect - 1)
+            continue;
+        rules.resources.push_back(std::move(r));
+        const auto id = quint16(rules.resources.size());
+        ids.insert(name, id);
+        for (const QJsonValue &alias : o.value(QStringLiteral("aliases")).toArray())
+            ids.insert(alias.toString().toUtf8(), id);
+    }
 }
 
 size_t hashOf(QByteArrayView text)
@@ -180,10 +209,12 @@ quint32 typeBit(int resourceType)
     return resourceType >= 0 && resourceType < 30 ? 1u << resourceType : kUnknownTypeBit;
 }
 
-// Rule options we understand. Any other (redirect=, popup, csp=, match-case…) discards
-// the rule: such a block would overblock and such an exception would unblock on every site.
+// Rule options we understand. Any other (popup, csp=, match-case…) discards the rule: such
+// a block would overblock and such an exception would unblock on every site.
+// *redirect: the resource of $redirect= or $redirect-rule= (*redirectRule), with its
+// priority (":5") if any; empty if the rule has neither.
 bool parseOptions(QByteArrayView options, AdBlock::Pattern &p, std::vector<size_t> &includes,
-                  std::vector<size_t> &excludes)
+                  std::vector<size_t> &excludes, QByteArrayView &redirect, bool &redirectRule)
 {
     struct TypeOption {
         QByteArrayView name;
@@ -221,6 +252,12 @@ bool parseOptions(QByteArrayView options, AdBlock::Pattern &p, std::vector<size_
             p.firstParty = true;
         } else if (opt == "important") {
             // no effect here
+        } else if (opt.startsWith("redirect=") || opt.startsWith("redirect-rule=") || opt == "redirect-rule") {
+            redirectRule = opt.startsWith("redirect-rule");
+            const qsizetype eq = opt.indexOf('=');
+            redirect = eq < 0 ? QByteArrayView() : opt.sliced(eq + 1);
+            if (redirect.isEmpty() && !p.exception)
+                ok = false;
         } else if (opt == "all" || opt == "document" || opt == "doc") {
             all = true;
         } else if (opt.startsWith("domain=") || opt.startsWith("from=")) {
@@ -284,7 +321,8 @@ bool pickToken(QByteArrayView pattern, bool anchorStart, QByteArrayView &token)
 
 void addDomainRule(Rules &rules, size_t domain, const Pattern &p)
 {
-    if (p.text.isEmpty() && p.types == 0 && !p.firstParty && !p.includes && !p.excludes) { // whole domain, all types
+    if (p.text.isEmpty() && p.types == 0 && !p.firstParty && !p.includes && !p.excludes
+        && !p.resource) { // whole domain, all types
         if (p.exception)
             rules.allow.push_back(domain);
         else if (p.thirdParty)
@@ -450,10 +488,46 @@ void parseCosmetic(QByteArrayView line, qsizetype sep, bool exception, CosmeticB
     });
 }
 
-void parseRule(QByteArrayView line, Rules &rules, CosmeticBuilder &cosmetic)
+// A rule without its "badfilter" option, as the rule it cancels is written; empty if it
+// has none ("||ads.example.com^$badfilter" gives "||ads.example.com^").
+QByteArray badFiltered(QByteArrayView line)
+{
+    const qsizetype dollar = line.lastIndexOf('$');
+    if (dollar < 0 || !line.sliced(dollar).contains("badfilter"))
+        return {};
+    QByteArray options;
+    bool found = false;
+    forEachToken(line.sliced(dollar + 1), ',', [&](QByteArrayView opt) {
+        if (opt == "badfilter") {
+            found = true;
+        } else {
+            if (!options.isEmpty())
+                options += ',';
+            options += opt;
+        }
+        return true;
+    });
+    if (!found)
+        return {};
+    QByteArray rule = line.first(dollar).toByteArray();
+    if (!options.isEmpty())
+        rule += '$' + options;
+    return rule;
+}
+
+// What parseRule needs from the other lists: uBlock's redirect resources by name, and the
+// rules some list cancels with $badfilter (as hashes, see badFiltered).
+struct RuleContext {
+    QHash<QByteArray, quint16> resources;
+    std::unordered_set<size_t> badFilters;
+};
+
+void parseRule(QByteArrayView line, Rules &rules, CosmeticBuilder &cosmetic, const RuleContext &context)
 {
     if (line.size() < 4 || line.front() == '!' || line.front() == '[')
         return;
+    if (!context.badFilters.empty() && context.badFilters.count(hashOf(line)))
+        return; // cancelled by a list, as in uBlock
     if (line.contains("#?#") || line.contains("#$#") || line.contains("#%#"))
         return; // procedural, CSS injection, scriptlets: unsupported
     if (const qsizetype at = line.indexOf("#@#"); at >= 0) {
@@ -488,8 +562,35 @@ void parseRule(QByteArrayView line, Rules &rules, CosmeticBuilder &cosmetic)
 
     std::vector<size_t> includes, excludes;
     if (const qsizetype dollar = line.lastIndexOf('$'); dollar >= 0) {
-        if (!parseOptions(line.sliced(dollar + 1), p, includes, excludes))
+        QByteArrayView redirect;
+        bool redirectRule = false;
+        bool hasRedirect = false;
+        if (!parseOptions(line.sliced(dollar + 1), p, includes, excludes, redirect, redirectRule))
             return;
+        hasRedirect = redirectRule || !redirect.isEmpty();
+        if (hasRedirect && p.exception) {
+            // @@…$redirect-rule: no redirect there (the request stays blocked).
+            p.exception = false;
+            p.resource = AdBlock::kNoRedirect;
+            p.redirectOnly = true;
+        } else if (hasRedirect) {
+            // "name" or "name:priority". An unknown resource drops the rule, as in uBlock.
+            if (const qsizetype colon = redirect.lastIndexOf(':'); colon > 0) {
+                bool ok = false;
+                const int priority = redirect.sliced(colon + 1).toInt(&ok);
+                if (ok) {
+                    p.priority = qint8(std::clamp(priority, -100, 100));
+                    redirect = redirect.first(colon);
+                }
+            }
+            if (redirect == "none")
+                return;
+            const quint16 id = context.resources.value(redirect.toByteArray());
+            if (!id)
+                return;
+            p.resource = id;
+            p.redirectOnly = redirectRule;
+        }
         line = line.first(dollar);
     }
     if (line.isEmpty())
@@ -693,6 +794,7 @@ struct Builder {
     Rules &rules;
     CosmeticBuilder &cosmetic;
     std::vector<scriptlets::Rule> scriptlets;
+    RuleContext context;
 };
 
 void parseList(const QByteArray &data, const FilterList &list, Builder &b, bool included = false)
@@ -703,7 +805,24 @@ void parseList(const QByteArray &data, const FilterList &list, Builder &b, bool 
             if (!included && file.open(QIODevice::ReadOnly)) // one level, as in uBlock
                 parseList(file.readAll(), list, b, true);
         } else if (!parseScriptlet(line, b.scriptlets, list.trusted)) {
-            parseRule(line, b.rules, b.cosmetic);
+            parseRule(line, b.rules, b.cosmetic, b.context);
+        }
+    });
+}
+
+// The rules a list cancels ($badfilter), before any list is read: the cancelled rule may
+// come from an earlier list.
+void collectBadFilters(const QByteArray &data, const FilterList &list, std::unordered_set<size_t> &out,
+                       bool included = false)
+{
+    forEachActiveLine(data, [&](QByteArrayView line) {
+        if (line.startsWith("!#include ")) {
+            QFile file(includePath(list, line.sliced(10).trimmed()));
+            if (!included && file.open(QIODevice::ReadOnly))
+                collectBadFilters(file.readAll(), list, out, true);
+        } else if (line.contains("badfilter") && !line.startsWith('!')) {
+            if (const QByteArray rule = badFiltered(line); !rule.isEmpty())
+                out.insert(hashOf(rule));
         }
     });
 }
@@ -976,7 +1095,7 @@ QByteArray AdBlock::cosmeticForTokens(const QByteArray &host, const QList<QByteA
     return css.css();
 }
 
-bool AdBlock::shouldBlock(const QUrl &url, const QUrl &firstParty, int resourceType)
+bool AdBlock::shouldBlock(const QUrl &url, const QUrl &firstParty, int resourceType, Redirect *redirect)
 {
     if (!m_enabled)
         return false;
@@ -1014,8 +1133,21 @@ bool AdBlock::shouldBlock(const QUrl &url, const QUrl &firstParty, int resourceT
 
     bool blocked = false;
     bool allowed = false;
+    quint16 resource = 0; // the redirect, if the request ends up blocked
+    int priority = 0;
+    bool noRedirect = false;
     auto consider = [&](const Pattern &p, bool matched) {
         if (!matched)
+            return;
+        if (p.resource == kNoRedirect) {
+            noRedirect = true;
+            return;
+        }
+        if (p.resource && (!resource || p.priority > priority)) {
+            resource = p.resource;
+            priority = p.priority;
+        }
+        if (p.redirectOnly)
             return;
         if (p.exception)
             allowed = true;
@@ -1050,7 +1182,7 @@ bool AdBlock::shouldBlock(const QUrl &url, const QUrl &firstParty, int resourceT
         if (j - i >= 3) {
             forEachIndexed(rules.byToken, hashOf(QByteArrayView(full).sliced(i, j - i)), [&](quint32 k) {
                 const Pattern &p = rules.patterns[k];
-                if (applies(p) && (blocked ? p.exception : true))
+                if (applies(p) && (blocked ? p.exception || p.resource : true))
                     consider(p, p.anchorStart ? matchPrefix(p.text, full) : matchAnywhere(p.text, full));
             });
         }
@@ -1060,6 +1192,8 @@ bool AdBlock::shouldBlock(const QUrl &url, const QUrl &firstParty, int resourceT
     if (allowed || !blocked)
         return false;
     m_blocked.fetch_add(1, std::memory_order_relaxed);
+    if (redirect && resource && !noRedirect && resource <= rules.resources.size())
+        *redirect = rules.resources[resource - 1];
     return true;
 }
 
@@ -1069,15 +1203,22 @@ void AdBlock::loadCached()
         Engine::trace("adblock rules loading");
         auto rules = std::make_shared<Rules>();
         CosmeticBuilder cosmetic;
-        Builder builder{*rules, cosmetic, {}};
+        Builder builder{*rules, cosmetic, {}, {}};
+        const QJsonObject library = readLibrary();
+        readResources(library, *rules, builder.context.resources);
+        std::vector<QByteArray> lists;
         for (const FilterList &list : kLists) {
             QFile file(listPath(list));
-            if (file.open(QIODevice::ReadOnly))
-                parseList(file.readAll(), list, builder);
+            lists.push_back(file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray());
+            collectBadFilters(lists.back(), list, builder.context.badFilters);
+        }
+        for (size_t i = 0; i < lists.size(); ++i) {
+            parseList(lists[i], kLists[i], builder);
+            lists[i] = QByteArray(); // freed as it goes
         }
         cosmetic.finish(rules->cosmetic);
         rules->scriptlets = std::make_shared<const std::string>(
-            scriptlets::pack(readScriptletLibrary(), builder.scriptlets));
+            scriptlets::pack(readScriptletLibrary(library), builder.scriptlets));
         sortUnique(rules->block);
         sortUnique(rules->block3p);
         sortUnique(rules->allow);

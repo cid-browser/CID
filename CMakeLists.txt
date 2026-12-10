@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(CID VERSION 0.1.1 DESCRIPTION "Minimal Chromium-based web browser" LANGUAGES C CXX)
+project(CID VERSION 0.1.2 DESCRIPTION "Minimal Chromium-based web browser" LANGUAGES C CXX)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
@@ -72,6 +72,9 @@ set(CID_SOURCES
     src/vpn.cpp src/vpn.h src/settings.h
     src/relay.cpp src/relay.h
     src/bubble.cpp src/bubble.h
+    src/downloads.cpp src/downloads.h src/downloadsbubble.cpp src/downloadsbubble.h
+    src/lineicons.cpp src/lineicons.h
+    src/flags.cpp src/flags.h
     src/extensionpopup.cpp src/extensionpopup.h
     src/extensions.cpp src/extensions.h
     src/devtoolspipe.cpp src/devtoolspipe.h

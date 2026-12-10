@@ -1,6 +1,7 @@
 #include "browserwindow.h"
 #include "adblock.h"
 #include "library.h"
+#include "lineicons.h"
 #include "loadbar.h"
 #include "profile.h"
 #include "searchengine.h"
@@ -12,7 +13,10 @@
 #include "vpnpopup.h"
 #include "bookmarksbar.h"
 #include "bubble.h"
+#include "downloads.h"
+#include "downloadsbubble.h"
 #include "engine.h"
+#include "qtcef.h"
 #include "extensionpopup.h"
 #include "extensions.h"
 #include "translatepopup.h"
@@ -22,6 +26,7 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QDesktopServices>
+#include <QDir>
 #include <QFileInfo>
 #include <QFileDialog>
 #include <QHBoxLayout>
@@ -59,6 +64,9 @@
 #ifdef Q_OS_WIN
 #include <windows.h>
 #endif
+#ifdef Q_OS_LINUX
+#include "x11window.h"
+#endif
 
 namespace {
 
@@ -80,15 +88,19 @@ bool g_sessionClosed = false;
 // them along with itself.
 QJsonArray g_closedWindows;
 
-// First theme icon that exists; if none, the style's standard icon.
-QIcon themedIcon(std::initializer_list<const char *> names, QStyle::StandardPixmap fallback)
+// A mouse button is held down, wherever (Chromium's page windows get the clicks, not Qt).
+bool mouseButtonDown()
 {
-    for (const char *name : names) {
-        const QIcon icon = QIcon::fromTheme(QLatin1String(name));
-        if (!icon.isNull())
-            return icon;
-    }
-    return fallback == QStyle::SP_CustomBase ? QIcon() : QApplication::style()->standardIcon(fallback);
+#ifdef Q_OS_WIN
+    for (int key : {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON})
+        if (GetAsyncKeyState(key) & 0x8000)
+            return true;
+    return false;
+#elif defined(Q_OS_LINUX)
+    return X11Window::mouseButtonDown();
+#else
+    return true;
+#endif
 }
 
 // Blocker icon: CID's icon in color (on) or gray (off).
@@ -293,16 +305,14 @@ void BrowserWindow::buildTitleBar()
     m_dropMarker->setAttribute(Qt::WA_TransparentForMouseEvents);
     m_dropMarker->hide();
 
-    QToolButton *add = toolButton(themedIcon({"list-add", "tab-new"}, QStyle::SP_CustomBase),
+    QToolButton *add = toolButton(LineIcons::icon(LineIcons::Kind::Add),
                                   tr("Nueva pestaña (Ctrl+T)"));
-    if (add->icon().isNull())
-        add->setText(QStringLiteral("+"));
     add->setFixedSize(32, 32);
     connect(add, &QToolButton::clicked, this, [this] { newTab(); });
     layout->addWidget(add);
     layout->addStretch(1); // empty area: dragging moves the window
 
-    QToolButton *tabList = toolButton(themedIcon({"arrow-down", "go-down"}, QStyle::SP_ArrowDown),
+    QToolButton *tabList = toolButton(LineIcons::icon(LineIcons::Kind::ChevronDown),
                                       tr("Lista de pestañas"));
     tabList->setFixedSize(36, 32);
     connect(tabList, &QToolButton::clicked, this, [this, tabList] { showTabMenu(tabList); });
@@ -333,16 +343,16 @@ void BrowserWindow::buildToolBar()
     m_toolbar->setMouseTracking(true);
     addToolBar(m_toolbar);
 
-    m_back = m_toolbar->addAction(themedIcon({"go-previous"}, QStyle::SP_ArrowBack), tr("Atrás"),
+    m_back = m_toolbar->addAction(LineIcons::icon(LineIcons::Kind::Back), tr("Atrás"),
                                   this, [this] { if (auto *v = currentView()) v->back(); });
     m_back->setShortcuts(QKeySequence::Back);
 
-    m_forward = m_toolbar->addAction(themedIcon({"go-next"}, QStyle::SP_ArrowForward), tr("Adelante"),
+    m_forward = m_toolbar->addAction(LineIcons::icon(LineIcons::Kind::Forward), tr("Adelante"),
                                      this, [this] { if (auto *v = currentView()) v->forward(); });
     m_forward->setShortcuts(QKeySequence::Forward);
 
-    m_reloadIcon = themedIcon({"view-refresh"}, QStyle::SP_BrowserReload);
-    m_stopIcon = themedIcon({"process-stop"}, QStyle::SP_BrowserStop);
+    m_reloadIcon = LineIcons::icon(LineIcons::Kind::Reload);
+    m_stopIcon = LineIcons::icon(LineIcons::Kind::Close);
     // The button toggles reload/stop; the shortcuts (in buildActions) always reload.
     m_reload = m_toolbar->addAction(m_reloadIcon, tr("Recargar"), this, [this] {
         if (auto *v = currentView())
@@ -354,6 +364,12 @@ void BrowserWindow::buildToolBar()
     m_urlBar->setPlaceholderText(tr("Buscar o escribir una dirección"));
     m_urlBar->setMinimumHeight(32);
     m_urlBar->setTextMargins(6, 0, 6, 0);
+    // Clicked, Ctrl+L, a new tab: what is typed goes to it, not to the page.
+    connect(qApp, &QApplication::focusChanged, this, [this](QWidget *, QWidget *now) {
+        if (now == m_urlBar)
+            if (WebView *view = currentView())
+                view->blurPage();
+    });
     m_siteInfo = m_urlBar->addAction(QIcon(), QLineEdit::LeadingPosition);
     // On the right, the first one added ends up outermost: star · translator · blocker.
     m_shield = m_urlBar->addAction(QIcon(), QLineEdit::TrailingPosition);
@@ -426,19 +442,27 @@ void BrowserWindow::buildToolBar()
     m_toolbar->addWidget(m_vpnButton);
     updateVpn();
 
-    // "emblem-downloads": the name of the download glyph in Qt's Windows icon theme, drawn in
-    // the text colour like the other buttons (the style's fallback arrow is always black).
-    QToolButton *downloadsButton = toolButton(
-        themedIcon({"download", "folder-download", "emblem-downloads", "go-down"}, QStyle::SP_ArrowDown),
-        tr("Descargas"));
-    connect(downloadsButton, &QToolButton::clicked, this,
-            [this, downloadsButton] { showDownloadsMenu(downloadsButton); });
-    m_toolbar->addWidget(downloadsButton);
+    m_downloadsButton = new DownloadsButton([this] { return visibleDownloads(); });
+    m_downloadsButton->setIcon(
+        LineIcons::icon(LineIcons::Kind::Download));
+    m_downloadsButton->setAccessibleName(tr("Descargas"));
+    m_downloadsButton->setAutoRaise(true);
+    m_downloadsButton->setFocusPolicy(Qt::NoFocus);
+    connect(m_downloadsButton, &QToolButton::clicked, this, [this] { showDownloadsMenu(true); });
+    m_toolbar->addWidget(m_downloadsButton);
+    // A download has ended: a notice, unless the panel is showing it.
+    connect(Downloads::instance(), &Downloads::downloadFinished, this, [this](Download *d) {
+        if (this != targetWindow(false) || !visibleDownloads().contains(d)
+            || qobject_cast<DownloadsBubble *>(m_bubble.data()))
+            return;
+        showStatus(d->state() == Download::Completed
+                       ? tr("Descargado: %1").arg(QDir::toNativeSeparators(d->path()))
+                       : tr("Descarga fallida o cancelada: %1").arg(d->fileName()),
+                   6000);
+    });
 
-    QToolButton *menuButton = toolButton(themedIcon({"application-menu", "open-menu"}, QStyle::SP_CustomBase),
+    QToolButton *menuButton = toolButton(LineIcons::icon(LineIcons::Kind::Menu),
                                          tr("Menú"));
-    if (menuButton->icon().isNull())
-        menuButton->setText(QStringLiteral("☰"));
     connect(menuButton, &QToolButton::clicked, this, [this, menuButton] { showMainMenu(menuButton); });
     m_toolbar->addWidget(menuButton);
 }
@@ -455,6 +479,7 @@ void BrowserWindow::buildActions()
     };
 
     action({}, {QKeySequence(Qt::CTRL | Qt::Key_H)}, [this] { openInternal(StartPage::historyUrl()); });
+    action({}, {QKeySequence(Qt::CTRL | Qt::Key_J)}, [this] { openInternal(StartPage::downloadsUrl()); });
     action({}, {QKeySequence(Qt::Key_F12), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I),
                 QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_J)}, [this] { toggleDevTools(); });
     action({}, {QKeySequence(Qt::CTRL | Qt::Key_U)}, [this] { viewSource(currentView()); });
@@ -646,6 +671,11 @@ bool BrowserWindow::eventFilter(QObject *watched, QEvent *event)
     if (watched == this && (type == QEvent::DragEnter || type == QEvent::DragMove
                             || type == QEvent::DragLeave || type == QEvent::Drop))
         return windowDropEvent(event);
+    // A click on the address bar when Qt already gave it the focus (no focus change): the
+    // page may still have the keyboard.
+    if (watched == m_urlBar && type == QEvent::MouseButtonPress)
+        if (WebView *view = currentView())
+            view->blurPage();
     if (type != QEvent::MouseMove && type != QEvent::MouseButtonPress && type != QEvent::Leave)
         return false;
     if (!watched->isWidgetType() || static_cast<QWidget *>(watched)->window() != this)
@@ -959,9 +989,11 @@ void BrowserWindow::attachView(WebView *view, int index, bool focus)
         view->devTools(false)->inspect(at);
     });
     connect(view, &WebView::viewSourceRequested, this, [this, view] { viewSource(view); });
-    // A click in the page: Qt doesn't see it (Chromium's window gets it).
+    // A click in the page: Qt doesn't see it (Chromium's window gets it). The page also takes
+    // the focus without one (the window activated, a tab shown or closed…): the open menu
+    // only closes if a mouse button is down.
     connect(view, &WebView::focused, this, [this] {
-        if (m_bubble && m_bubble->isVisible())
+        if (m_bubble && m_bubble->isVisible() && mouseButtonDown())
             m_bubble->close();
         if (m_urlBar->hasFocus())
             m_urlBar->clearFocus();
@@ -1271,11 +1303,11 @@ void BrowserWindow::updateNavigation()
     const QUrl url = view ? view->url() : QUrl();
     const QString scheme = url.scheme();
     if (scheme == QLatin1String("https")) {
-        m_siteInfo->setIcon(themedIcon({"lock", "object-locked", "security-high"}, QStyle::SP_CustomBase));
+        m_siteInfo->setIcon(LineIcons::icon(LineIcons::Kind::Lock));
         m_siteInfo->setToolTip(tr("Conexión segura"));
         m_siteInfo->setVisible(true);
     } else if (scheme == QLatin1String("http")) {
-        m_siteInfo->setIcon(themedIcon({"unlock", "object-unlocked", "security-low"}, QStyle::SP_MessageBoxWarning));
+        m_siteInfo->setIcon(LineIcons::icon(LineIcons::Kind::Unlock));
         m_siteInfo->setToolTip(tr("Conexión no segura"));
         m_siteInfo->setVisible(true);
     } else {
@@ -1378,7 +1410,7 @@ void BrowserWindow::fillBookmarksBar()
 {
     m_bookmarksBar->clear();
     const QList<Library::Entry> bookmarks = Library::instance()->bookmarks(); // oldest on the left, as in Brave
-    const QIcon fallback = themedIcon({"globe", "internet-web-browser", "applications-internet"}, QStyle::SP_FileIcon);
+    const QIcon fallback = LineIcons::icon(LineIcons::Kind::Globe);
     const QFontMetrics fm(m_bookmarksBar->font());
     for (const Library::Entry &b : bookmarks) {
         const QIcon stored = Library::iconFromData(b.icon); // the one it got when imported or saved
@@ -1522,7 +1554,7 @@ void BrowserWindow::fillExtensionBar()
             continue;
         QIcon icon = Extensions::icon(item);
         if (icon.isNull())
-            icon = themedIcon({"extensions", "application-x-addon", "preferences-plugin"}, QStyle::SP_FileIcon);
+            icon = LineIcons::icon(LineIcons::Kind::Puzzle);
         QToolButton *button = toolButton(icon, item.name);
         button->setParent(m_extensionBar);
         connect(button, &QToolButton::clicked, this, [this, id = item.id, button] { showExtension(id, button); });
@@ -1612,19 +1644,21 @@ void BrowserWindow::showMainMenu(QWidget *anchor)
     if (closeBubble(anchor))
         return;
     auto *menu = new MenuBubble(this, anchor, 340);
-    menu->addItem(themedIcon({"view-history", "document-open-recent"}, QStyle::SP_CustomBase), tr("Historial"),
+    menu->addItem(LineIcons::icon(LineIcons::Kind::History), tr("Historial"),
                   [this] { openInternal(StartPage::historyUrl()); }, tr("Ctrl+H"));
-    menu->addItem(themedIcon({"bookmarks", "bookmark-new"}, QStyle::SP_CustomBase), tr("Marcadores"),
+    menu->addItem(LineIcons::icon(LineIcons::Kind::Download),
+                  tr("Descargas"), [this] { openInternal(StartPage::downloadsUrl()); }, tr("Ctrl+J"));
+    menu->addItem(LineIcons::icon(LineIcons::Kind::Bookmarks), tr("Marcadores"),
                   [this] { openInternal(StartPage::bookmarksUrl()); }, tr("Ctrl+Mayús+O"));
-    menu->addItem(themedIcon({"extensions", "application-x-addon", "preferences-plugin", "plugins"}, QStyle::SP_CustomBase),
+    menu->addItem(LineIcons::icon(LineIcons::Kind::Puzzle),
                   tr("Extensiones"), [this] { openInternal(StartPage::extensionsUrl()); });
-    menu->addItem(themedIcon({"configure", "preferences-system", "settings"}, QStyle::SP_CustomBase),
+    menu->addItem(LineIcons::icon(LineIcons::Kind::Settings),
                   tr("Configuración"), [this] { openInternal(StartPage::settingsUrl()); });
     menu->addSeparator();
-    menu->addItem(themedIcon({"text-html", "document-code", "text-x-generic"}, QStyle::SP_CustomBase),
+    menu->addItem(LineIcons::icon(LineIcons::Kind::Code),
                   tr("Ver código fuente"), [this] { viewSource(currentView()); }, tr("Ctrl+U"));
     menu->addSeparator();
-    menu->addItem(themedIcon({"view-private", "user-incognito", "security-high"}, QStyle::SP_CustomBase),
+    menu->addItem(LineIcons::icon(LineIcons::Kind::Incognito),
                   tr("Nueva ventana de incógnito"), [] { openWindow(true); }, tr("Ctrl+Mayús+N"));
     showBubble(menu);
 }
@@ -1646,45 +1680,77 @@ void BrowserWindow::showTabMenu(QWidget *anchor)
     showBubble(menu);
 }
 
-void BrowserWindow::showDownloadsMenu(QWidget *anchor)
+QList<Download *> BrowserWindow::visibleDownloads() const
 {
-    if (closeBubble(anchor))
-        return;
-    auto *menu = new MenuBubble(this, anchor, 320);
-    menu->addCaption(tr("Descargas"));
-    const auto &list = WebProfile::downloads();
-    int shown = 0;
-    for (auto it = list.crbegin(); it != list.crend() && shown < 10; ++it) {
-        Download *d = *it;
-        if (!d)
-            continue;
-        ++shown;
-        const QString path = d->path();
-        QString state;
-        switch (d->state()) {
-        case Download::Completed:
-            state = tr("completada");
-            break;
-        case Download::InProgress:
-            state = d->totalBytes() > 0 ? QStringLiteral("%1 %").arg(d->receivedBytes() * 100 / d->totalBytes())
-                                        : tr("descargando…");
-            break;
-        case Download::Cancelled:
-            state = tr("cancelada");
-            break;
-        default:
-            state = tr("fallida");
-            break;
-        }
-        menu->addItem({}, d->fileName(), [path] { QDesktopServices::openUrl(QUrl::fromLocalFile(path)); },
-                      state, false, d->state() == Download::Completed);
+    // An incognito window without a profile yet has downloaded nothing.
+    if (m_private && !m_profile)
+        return {};
+    return Downloads::instance()->visibleTo(m_private ? m_profile : nullptr);
+}
+
+void BrowserWindow::showDownloadsMenu(bool toggle)
+{
+    if (qobject_cast<DownloadsBubble *>(m_bubble.data())) {
+        if (toggle)
+            m_bubble->close();
+        return; // already open: it follows the list by itself
     }
-    if (!shown)
-        menu->addItem({}, tr("No hay descargas"), {}, {}, false, false);
-    menu->addSeparator();
-    menu->addItem(themedIcon({"folder-download", "folder"}, QStyle::SP_DirIcon), tr("Abrir carpeta de descargas"),
-                  [this] { QDesktopServices::openUrl(QUrl::fromLocalFile(WebProfile::downloadPath())); });
-    showBubble(menu);
+    if (m_bubble)
+        m_bubble->close();
+    if (!m_downloadsButton->isVisible())
+        return; // full screen: no toolbar to point at
+    m_downloadsButton->markSeen();
+    auto *bubble = new DownloadsBubble(this, m_downloadsButton, [this] { return visibleDownloads(); },
+                                       [this](const QUrl &url) { startDownload(m_private ? m_profile : nullptr, url); });
+    connect(bubble, &QObject::destroyed, m_downloadsButton, &DownloadsButton::markSeen);
+    connect(bubble, &DownloadsBubble::showAllRequested, this, [this] { openInternal(StartPage::downloadsUrl()); });
+    showBubble(bubble);
+}
+
+void BrowserWindow::downloadStarted(Download *download, WebView *emptyTab)
+{
+    if (const int index = emptyTab ? indexOf(emptyTab) : -1; index >= 0) {
+        if (tabCount() > 1 && download && !download->isFinished()) {
+            // Out of sight, but alive until the download ends: in CEF a download belongs to
+            // the browser it started in, and closing that browser stops it.
+            WebView *view = detachView(index);
+            view->setParent(this);
+            view->hide();
+            connect(download, &Download::finished, view, &QObject::deleteLater);
+            connect(download, &QObject::destroyed, view, &QObject::deleteLater);
+            scheduleSessionSave();
+        } else if (tabCount() > 1) {
+            closeTab(index);
+        } else {
+            emptyTab->load(StartPage::url(m_private));
+        }
+    }
+    // Not over cid:descargas, which already shows it.
+    if (WebView *view = currentView(); view && view->url() == StartPage::downloadsUrl())
+        return;
+    showDownloadsMenu(false);
+}
+
+void BrowserWindow::startDownload(WebProfile *profile, const QUrl &url)
+{
+    const bool incognito = profile && profile->isOffTheRecord();
+    // A window of that profile, the active one first: Chromium downloads from one of its tabs.
+    QList<BrowserWindow *> windows = all();
+    if (BrowserWindow *active = targetWindow(false); active && windows.removeOne(active))
+        windows.prepend(active);
+    for (BrowserWindow *window : windows) {
+        if (window->m_private != incognito || (incognito && window->m_profile != profile))
+            continue;
+        QList<WebView *> views{window->currentView()};
+        for (int i = 0; i < window->tabCount(); ++i)
+            views.append(window->viewAt(i));
+        for (WebView *view : views) {
+            if (view && view->browser()) {
+                view->browser()->GetHost()->StartDownload(toCef(url.toString()));
+                return;
+            }
+        }
+    }
 }
 
 void BrowserWindow::setFullScreenMode(bool on)

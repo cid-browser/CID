@@ -78,4 +78,26 @@ void reparent(unsigned long window, unsigned long parent)
     XFlush(d);
 }
 
+bool mouseButtonDown()
+{
+    Display *d = display();
+    if (!d)
+        return false;
+    Window root, child;
+    int rootX, rootY, x, y;
+    unsigned int mask = 0;
+    if (!XQueryPointer(d, DefaultRootWindow(d), &root, &child, &rootX, &rootY, &x, &y, &mask))
+        return false;
+    return mask & (Button1Mask | Button2Mask | Button3Mask);
+}
+
+void focus(unsigned long window)
+{
+    Display *d = display();
+    if (!d || !window)
+        return;
+    XSetInputFocus(d, window, RevertToParent, CurrentTime);
+    XFlush(d);
+}
+
 } // namespace X11Window

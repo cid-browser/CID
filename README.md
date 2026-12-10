@@ -36,6 +36,8 @@ The installers are on the [Releases](../../releases) page:
 - **Light on resources**: tabs opened in the background (restored session, links from
   the command line) load the first time they are shown, and background tabs are frozen
   shortly after they finish loading, so their scripts stop using CPU.
+- **PDF editing**: fill in forms, draw, highlight and add text boxes in the built-in PDF
+  viewer, then download the PDF with or without your changes.
 - **Chrome extensions**: install them from the Chrome Web Store and manage them in
   `chrome://extensions`; their buttons and popups sit next to the address bar. For an
   even lighter CID (about 10% less CPU), turn them off in Settings → System.

@@ -149,6 +149,32 @@
   .result.bad { color: var(--accent); }
   .note { margin: 18px 4px 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
 
+  /* Downloads */
+  .dl { display: flex; align-items: center; gap: 14px; padding: 10px 8px 10px 12px; border-radius: 8px; }
+  .dl:hover { background: var(--hover); }
+  .dl .ficon { flex: none; width: 32px; height: 32px; object-fit: contain; }
+  .dl .ficon.none { display: grid; place-items: center; color: var(--muted); }
+  .dl .ficon.none svg { width: 26px; height: 26px; }
+  .dl.gone .ficon { opacity: .45; }
+  .dl .text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .dl .name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; }
+  .dl .name.open { cursor: pointer; }
+  .dl .name.open:hover { color: var(--accent); }
+  .dl.gone .name { color: var(--muted); text-decoration: line-through; font-weight: 400; }
+  .dl .from { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); font-size: 12.5px; }
+  .dl .from:hover { color: var(--text); text-decoration: underline; }
+  .dl .status { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .dl .status.bad { color: var(--accent); }
+  .dl .bar { height: 4px; margin: 3px 0 1px; border-radius: 2px; background: rgba(128, 128, 128, 0.28); overflow: hidden; }
+  .dl .bar i { display: block; height: 100%; width: 0; border-radius: 2px; background: var(--accent); transition: width .4s; }
+  .dl .bar.busy i { width: 30%; animation: busy 1.2s ease-in-out infinite; }
+  @keyframes busy { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+  .dl .tools { flex: none; display: flex; align-items: center; gap: 2px; }
+  .dl .link { height: 30px; padding: 0 12px; border: none; border-radius: 15px; background: none; color: var(--accent); cursor: pointer; font-size: 13px; font-weight: 500; white-space: nowrap; }
+  .dl .link:hover { background: var(--accent-soft); }
+  .action.second { min-width: 0; }
+  .action.second[hidden] { display: none; }
+
   .empty { padding: 80px 20px; text-align: center; color: var(--muted); }
   .empty svg { width: 54px; height: 54px; opacity: .45; margin-bottom: 12px; }
   .empty b { display: block; color: var(--text); font-size: 16px; margin-bottom: 6px; }
@@ -243,6 +269,9 @@
   <a href="cid:marcadores" id="nav-bookmarks">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 3h12v18l-6-4-6 4z"/></svg>
     Marcadores</a>
+  <a href="cid:descargas" id="nav-downloads">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+    Descargas</a>
   <a href="cid:importar" id="nav-import">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v13"/><path d="m3 13 4 4 4-4"/><path d="M17 20V7"/><path d="m13 11 4-4 4 4"/></svg>
     Importar y exportar</a>
@@ -260,6 +289,7 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       <input id="q" type="search" autocomplete="off" spellcheck="false">
     </label>
+    <button class="action second" id="folder" hidden>Abrir carpeta de descargas</button>
     <button class="action" id="clear" hidden>Borrar historial…</button>
   </header>
   <div class="column" id="list"></div>
@@ -279,6 +309,11 @@ const ICONS = {
   grip: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>',
   clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
   gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>',
+  down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>',
+  file: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M6 2h8l5 5v15H6z"/><path d="M14 2v5h5"/></svg>',
+  pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>',
+  play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l12-7.5z"/></svg>',
+  retry: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.7L20 8"/><path d="M20 3v5h-5"/></svg>',
   star: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M6 3h12v18l-6-4-6 4z"/></svg>',
 };
 
@@ -515,6 +550,143 @@ function showBookmarks() {
   }
   const h = el('h2', null, filter ? 'Resultados' : 'Barra de marcadores · arrastra para ordenar');
   list.replaceChildren(h, card);
+}
+
+// ---- Downloads ----
+let downloads = [];
+let dlSignature = '';
+let dlTimer = 0;
+const dlRows = new Map(); // id → row, updated in place while they download
+
+const fmt = (text, ...args) => args.reduce((t, a, i) => t.replace('%' + (i + 1), a), text);
+
+function timeLeft(sec) {
+  if (sec < 60) return fmt('quedan %1 s', Math.max(1, sec));
+  if (sec < 3600) return fmt('quedan %1 min', Math.round(sec / 60));
+  return fmt('quedan %1 h %2 min', Math.floor(sec / 3600), Math.floor(sec % 3600 / 60));
+}
+
+function dlStatus(d) {
+  if (d.state === 'progress') {
+    const parts = [];
+    if (d.paused) parts.push('En pausa');
+    parts.push(d.total > 0 ? fmt('%1 / %2', d.receivedText, d.sizeText) : d.receivedText);
+    if (!d.paused && d.speed > 0) {
+      parts.push(fmt('%1/s', d.speedText));
+      if (d.total > d.received) parts.push(timeLeft(Math.round((d.total - d.received) / d.speed)));
+    }
+    return [parts.join(' · '), false];
+  }
+  if (d.state === 'completed') return d.exists ? [d.sizeText, false] : ['Archivo eliminado', false];
+  if (d.state === 'cancelled') return ['Cancelada', false];
+  return ['Error en la descarga', true];
+}
+
+// What changes the row's shape (its buttons, icon…): if any of it changes, the list is drawn again.
+const dlShape = d => [d.id, d.state, d.paused, d.exists].join(':');
+
+function dlProgress(row, d) {
+  const [text, bad] = dlStatus(d);
+  row.status.textContent = text;
+  row.status.classList.toggle('bad', bad);
+  if (row.bar) {
+    row.bar.classList.toggle('busy', !(d.total > 0));
+    row.bar.firstChild.style.width = d.total > 0 ? (100 * d.received / d.total).toFixed(1) + '%' : '';
+  }
+}
+
+function dlCall(call, d) { return api('downloads/' + call, { id: d.id }).then(loadDownloads); }
+
+function downloadRow(d) {
+  const running = d.state === 'progress';
+  const row = el('div', 'dl' + (running || d.exists ? '' : ' gone'));
+  const icon = el('img', 'ficon');
+  icon.alt = '';
+  icon.src = 'cid:fileicon?' + new URLSearchParams({ id: d.id, s: d.state + d.exists, k: KEY });
+  icon.onerror = () => { const n = el('span', 'ficon none'); n.innerHTML = ICONS.file; icon.replaceWith(n); };
+
+  const text = el('div', 'text');
+  const name = el('span', 'name' + (d.exists ? ' open' : ''), d.name);
+  name.title = d.exists ? d.path : d.name;
+  if (d.exists) name.onclick = () => api('downloads/open', { id: d.id });
+  text.append(name);
+  if (d.url) {
+    const from = el('a', 'from', d.url);
+    from.href = d.url;
+    from.target = '_blank';
+    from.title = d.url;
+    text.append(from);
+  }
+  const parts = { status: el('span', 'status'), bar: null };
+  if (running) {
+    parts.bar = el('div', 'bar');
+    parts.bar.append(el('i'));
+    text.append(parts.bar);
+  }
+  text.append(parts.status);
+  dlProgress(parts, d);
+
+  const tools = el('div', 'tools');
+  if (running) {
+    tools.append(d.paused ? tool('play', 'Reanudar', () => dlCall('resume', d))
+                          : tool('pause', 'Pausar', () => dlCall('pause', d)),
+                 tool('x', 'Cancelar', () => dlCall('cancel', d)));
+  } else {
+    if (d.exists) {
+      const show = el('button', 'link', 'Mostrar en la carpeta');
+      show.onclick = () => api('downloads/show', { id: d.id });
+      tools.append(show);
+    } else if (d.url && !d.url.startsWith('file:') && !d.url.startsWith('data:') && !d.url.startsWith('blob:')) {
+      tools.append(tool('retry', 'Reintentar', () => dlCall('retry', d)));
+    }
+    tools.append(tool('x', 'Quitar de la lista', () => dlCall('remove', d)));
+  }
+  row.append(icon, text, tools);
+  dlRows.set(d.id, parts);
+  return row;
+}
+
+function showDownloads() {
+  const filter = q.value.trim().toLowerCase();
+  const shown = downloads.filter(d => !filter || d.name.toLowerCase().includes(filter) || d.url.toLowerCase().includes(filter));
+  dlSignature = filter + '|' + shown.map(dlShape).join(',');
+  dlRows.clear();
+  document.getElementById('clear').hidden = !downloads.some(d => d.state !== 'progress');
+  if (!shown.length) {
+    filter ? empty('down', 'Sin resultados', 'Ninguna descarga coincide con «' + q.value + '».')
+           : empty('down', 'No hay descargas', 'Los archivos que descargues aparecerán aquí.');
+    return;
+  }
+  const out = [];
+  let lastDay = null, card = null;
+  for (const d of shown) {
+    const date = new Date(d.started * 1000);
+    if (date.toDateString() !== lastDay) {
+      lastDay = date.toDateString();
+      card = el('div', 'card');
+      out.push(dayTitle(date), card);
+    }
+    card.append(downloadRow(d));
+  }
+  list.replaceChildren(...out);
+}
+
+function loadDownloads() {
+  return api('downloads').then(items => {
+    downloads = items.sort((a, b) => b.started - a.started); // newest first, grouped by day
+    const filter = q.value.trim().toLowerCase();
+    const shown = downloads.filter(d => !filter || d.name.toLowerCase().includes(filter) || d.url.toLowerCase().includes(filter));
+    if (filter + '|' + shown.map(dlShape).join(',') !== dlSignature || !list.children.length) {
+      showDownloads();
+    } else {
+      // Same rows: only their progress.
+      for (const d of shown) if (d.state === 'progress' && dlRows.has(d.id)) dlProgress(dlRows.get(d.id), d);
+    }
+    // Often while something downloads, now and then otherwise (new downloads, files deleted).
+    clearTimeout(dlTimer);
+    dlTimer = setTimeout(() => { if (!document.hidden) loadDownloads(); },
+                         downloads.some(d => d.state === 'progress') ? 700 : 2500);
+  });
 }
 
 // ---- Import and export ----
@@ -849,19 +1021,33 @@ function loadSettings() {
 
 // ---- Startup ----
 const MODE = HISTORY ? 'history' : location.href.startsWith('cid:importar') ? 'import'
+           : location.href.startsWith('cid:descargas') ? 'downloads'
            : location.href.startsWith('cid:extensiones') ? 'extensions'
            : location.href.startsWith('cid:configuracion') ? 'settings' : 'bookmarks';
 let timer = 0;
-function search() { clearTimeout(timer); timer = setTimeout(() => HISTORY ? loadHistory(true) : showBookmarks(), 120); }
+function search() {
+  clearTimeout(timer);
+  timer = setTimeout(() => HISTORY ? loadHistory(true) : MODE === 'downloads' ? showDownloads() : showBookmarks(), 120);
+}
 q.addEventListener('input', search);
 
-document.title = { history: 'Historial', bookmarks: 'Marcadores', import: 'Importar y exportar', extensions: 'Extensiones', settings: 'Configuración' }[MODE];
+document.title = { history: 'Historial', bookmarks: 'Marcadores', downloads: 'Descargas', import: 'Importar y exportar', extensions: 'Extensiones', settings: 'Configuración' }[MODE];
 document.getElementById('title').textContent = document.title;
-document.getElementById({ history: 'nav-history', bookmarks: 'nav-bookmarks', import: 'nav-import', extensions: 'nav-extensions', settings: 'nav-settings' }[MODE]).classList.add('on');
-q.placeholder = HISTORY ? 'Buscar en el historial' : 'Buscar en marcadores';
+document.getElementById({ history: 'nav-history', bookmarks: 'nav-bookmarks', downloads: 'nav-downloads', import: 'nav-import', extensions: 'nav-extensions', settings: 'nav-settings' }[MODE]).classList.add('on');
+q.placeholder = HISTORY ? 'Buscar en el historial' : MODE === 'downloads' ? 'Buscar en las descargas' : 'Buscar en marcadores';
 document.querySelector('.search').style.visibility = MODE === 'import' || MODE === 'extensions' || MODE === 'settings' ? 'hidden' : '';
 document.getElementById('clear').hidden = !HISTORY;
+if (MODE === 'downloads') {
+  const clear = document.getElementById('clear');
+  clear.textContent = 'Borrar lista';
+  clear.title = 'Quita de la lista las descargas terminadas. Los archivos no se borran.';
+  clear.onclick = () => api('downloads/clear').then(loadDownloads);
+  const folder = document.getElementById('folder');
+  folder.hidden = false;
+  folder.onclick = () => api('downloads/folder');
+}
 const refresh = () => MODE === 'history' ? loadHistory(true) : MODE === 'bookmarks' ? loadBookmarks()
+                    : MODE === 'downloads' ? loadDownloads()
                     : MODE === 'extensions' ? loadExtensions()
                     : MODE === 'settings' ? loadSettings() : showTransfer();
 // Refresh when returning to the tab (may have changed from the bar or another window).

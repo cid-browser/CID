@@ -11,7 +11,6 @@ BuildArch:      x86_64
 AutoReqProv:    no
 Requires:       qt6-qtbase >= 6.8
 Requires:       qt6-qtbase-gui >= 6.8
-Recommends:     qt6-qtsvg
 Recommends:     tor
 
 %global debug_package %{nil}

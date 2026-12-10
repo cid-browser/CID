@@ -27,6 +27,8 @@ class WindowButton;
 class LoadBar;
 class Bubble;
 class BookmarksBar;
+class Download;
+class DownloadsButton;
 
 class BrowserWindow : public QMainWindow
 {
@@ -53,6 +55,12 @@ public:
     static QUrl urlFromInput(const QString &input);
     // Shows a message in the active browser window.
     static void notify(const QString &message);
+    // A download has started from one of its tabs: the downloads panel opens. emptyTab: the
+    // tab was opened just for it and shows nothing; it leaves the tab bar (or, if alone, shows
+    // the start page).
+    void downloadStarted(Download *download, WebView *emptyTab);
+    // Downloads url again, from a tab of a window of `profile` (null: a normal window).
+    static void startDownload(WebProfile *profile, const QUrl &url);
     // Opens url in a new tab of the active normal window (or of a new one).
     static void openInNewTab(const QUrl &url);
     // Closes CID and reopens it with the tabs of the normal windows.
@@ -155,7 +163,8 @@ private:
     bool closeBubble(QWidget *anchor);
     void showBubble(Bubble *bubble); // the window's open menu or bubble (one at a time)
     void showTabMenu(QWidget *anchor);
-    void showDownloadsMenu(QWidget *anchor);
+    void showDownloadsMenu(bool toggle);
+    QList<Download *> visibleDownloads() const;
     void fillExtensionBar();
     void showExtension(const QString &id, QWidget *anchor);
     void showMainMenu(QWidget *anchor);
@@ -178,6 +187,7 @@ private:
     QAction *m_shield;
     QSet<QString> m_offeredHosts;      // the translate bubble is offered once per site
     QToolButton *m_vpnButton;
+    DownloadsButton *m_downloadsButton;
     QAction *m_star;             // bookmark for the current page
     QWidget *m_extensionBar = nullptr; // Chrome extensions' buttons (normal windows)
     BookmarksBar *m_bookmarksBar;    // below the address bar, as in Brave

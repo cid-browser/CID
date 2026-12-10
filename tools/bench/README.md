@@ -3,6 +3,14 @@
 Measures page load time, memory and CPU of CID and Brave on Windows and Linux, with
 Node.js 22 or later.
 
+On Linux, `run.sh` runs both (three rounds), also from VS Code's Flatpak sandbox:
+
+```sh
+tools/bench/run.sh            # seq, then first; or: run.sh seq | first | all
+```
+
+Or directly:
+
 ```sh
 # Eight sites opened one after another, like someone browsing; three rounds.
 MODE=seq ROUNDS=3 RUNS='["brave","cid"]' node tools/bench/bench.js
@@ -25,6 +33,8 @@ How it keeps the numbers fair and the machine usable:
   (`launch-offscreen.ps1`). Native window occlusion is turned off in Chromium-based
   browsers so that they keep rendering, and the visible page's frame rate is logged to
   check it.
+- Nothing makes a sound: both browsers run with `--mute-audio` (sites such as YouTube
+  start videos by themselves).
 - CID runs with data folders of its own (`CID_PROFILE=bench`): the CID in use and its
   data are never touched, and it may stay open.
 

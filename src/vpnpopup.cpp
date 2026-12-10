@@ -1,5 +1,6 @@
 #include "vpnpopup.h"
 #include "vpn.h"
+#include "flags.h"
 
 #include <QAbstractButton>
 #include <QHBoxLayout>
@@ -121,6 +122,8 @@ void VpnPopup::rebuild()
         row->setSpacing(2);
         const bool selected = server.id == current;
         auto *pick = new QPushButton(server.label, content);
+        pick->setIcon(Flags::icon(server.country)); // a globe for "any country"
+        pick->setIconSize(QSize(21, 14));
         pick->setStyleSheet(rowStyle + (selected ? QStringLiteral("QPushButton{font-weight:bold;}") : QString()));
         pick->setCursor(Qt::PointingHandCursor);
         pick->setToolTip(tr("Salir por aquí"));

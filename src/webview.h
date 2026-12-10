@@ -92,6 +92,8 @@ public:
     void setZoomFactor(qreal factor);
     void findText(const QString &text);
     void exitFullScreen();
+    // The keyboard goes back to CID's window (its address bar, say): the page loses the focus.
+    void blurPage();
 
     // Runs JavaScript in the page (isolated: in CID's own world, which the page can't see).
     // done gets the result (a JSON value), or an invalid QVariant on error.

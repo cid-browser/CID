@@ -12,6 +12,7 @@ class WebProfile;
 //  - cid:inicio      start page: the icon and a search box (the engine chosen in Settings).
 //  - cid:historial   history, like Brave's: grouped by day, with search.
 //  - cid:marcadores  bookmarks: rename, remove and reorder by dragging.
+//  - cid:descargas   downloads, like Brave's: grouped by day, with search, live progress.
 //  - cid:importar    import and export bookmarks (Brave, Chrome… HTML file).
 //  - cid:extensiones the translator (preinstalled); Chrome extensions, when CEF allows them.
 //  - cid:configuracion settings.
@@ -27,6 +28,7 @@ public:
     static bool isStartPage(const QUrl &url);
     static QUrl historyUrl();
     static QUrl bookmarksUrl();
+    static QUrl downloadsUrl();
     static QUrl extensionsUrl();
     static QUrl settingsUrl();
     static bool isLibraryPage(const QUrl &url);
@@ -38,8 +40,10 @@ private:
     WebProfile *m_profile;
     void api(SchemeJob *job, const QString &call);
     void favicon(SchemeJob *job);
+    void fileIcon(SchemeJob *job);
     void importBookmarks(SchemeJob *job);
     void exportBookmarks(SchemeJob *job);
     class Args; // cid:api/… parameters
     void extensions(SchemeJob *job, const QString &call, const Args &arg);
+    void downloads(SchemeJob *job, const QString &call, const Args &arg);
 };

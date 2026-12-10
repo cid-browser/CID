@@ -21,6 +21,8 @@ finish-args:
   - --filesystem=xdg-config/kdeglobals:ro
   - --talk-name=org.freedesktop.Notifications
   - --talk-name=org.freedesktop.ScreenSaver
+  # "Show in folder" for downloads: the file manager opens with the file selected.
+  - --talk-name=org.freedesktop.FileManager1
   # Media keys and the desktop's media controls (MPRIS): Chromium registers each
   # instance as org.mpris.MediaPlayer2.chromium.instance<N>. Without this, the name
   # can't be taken and play/pause/next never reach the page.

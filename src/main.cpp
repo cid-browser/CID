@@ -88,7 +88,12 @@ CID_NOINLINE int cidMain(int argc, char *argv[])
                        // with the VPN on it goes through the tunnel and can't leak the real IP.
                        // Without VPN it goes direct, but TCP only: video calls fall back to each
                        // service's TURN servers instead of connecting peer to peer.
-                       " --force-webrtc-ip-handling-policy=disable_non_proxied_udp";
+                       " --force-webrtc-ip-handling-policy=disable_non_proxied_udp"
+                       // PDF editing as in Brave: text boxes next to drawing and highlighting
+                       // (parameters of PdfInk2, off by default in this Chromium), and no
+                       // "Save to Google Drive" button.
+                       " --enable-features=PdfInk2:text-annotations/true/text-annotations-extra-styles/true"
+                       " --disable-features=PdfSaveToDrive";
     // The name gives the data folders. CID_PROFILE=<name>: data of its own (settings,
     // history, Chromium's profile), so a test copy can run next to the CID in use.
     const QString profile = qEnvironmentVariable("CID_PROFILE");

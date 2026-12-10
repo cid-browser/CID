@@ -165,35 +165,61 @@ function killTree(rootPid) {
 // Linux: a virtual KWin session (Wayland, 1920×1080, nothing on the screen) for the runs'
 // windows, with a config folder of its own so the user's KWin settings are not touched.
 // Its window rule keeps every main window at 0,0 and 1920×1080, as on Windows.
+// CID runs on X11 (Chromium can embed its pages in CID's window only there): the session
+// starts an Xwayland of its own for it, and Brave stays on Wayland.
+// The session, and every browser in it, also get a D-Bus session bus of their own, so
+// nothing reaches the desktop: no notifications, no media player in Plasma's media
+// controls (MPRIS), no keyring prompts.
 const WAYLAND_SOCKET = 'cid-bench-' + process.pid;
-let kwin = null;
+const SESSION_INFO = path.join(WORK, 'session-' + process.pid + '.txt');
+let kwin = null, dbus = null;
+const session = {}; // DISPLAY, XAUTHORITY and DBUS_SESSION_BUS_ADDRESS for the browsers
 
 async function startDisplay() {
+  dbus = spawn('dbus-daemon', ['--session', '--nofork', '--nopidfile', '--print-address=1'],
+    { stdio: ['ignore', 'pipe', 'ignore'], detached: true });
+  session.DBUS_SESSION_BUS_ADDRESS = await new Promise((resolve, reject) => {
+    let out = '';
+    dbus.stdout.on('data', d => { out += d; if (out.includes('\n')) resolve(out.trim()); });
+    dbus.once('error', reject);
+    dbus.once('exit', code => reject(new Error('dbus-daemon exited ' + code)));
+  });
+
   const config = path.join(WORK, 'kwin-config');
   fs.mkdirSync(config, { recursive: true });
   fs.writeFileSync(path.join(config, 'kwinrulesrc'), '[General]\ncount=1\nrules=1\n\n[1]\n' +
     'Description=bench\ntypes=1\nposition=0,0\npositionrule=2\nsize=1920,1080\nsizerule=2\n' +
     'maximizehoriz=false\nmaximizehorizrule=2\nmaximizevert=false\nmaximizevertrule=2\n');
-  const env = { ...process.env, XDG_CONFIG_HOME: config };
-  delete env.DISPLAY; delete env.WAYLAND_DISPLAY; delete env.WAYLAND_SOCKET;
+  // KWin starts this once Xwayland is up, with its DISPLAY: that's how we learn it.
+  const probe = path.join(WORK, 'session-probe.sh');
+  fs.writeFileSync(probe, `#!/bin/sh\nprintf '%s\\n%s\\n' "$DISPLAY" "$XAUTHORITY" > '${SESSION_INFO}.tmp' && ` +
+    `mv '${SESSION_INFO}.tmp' '${SESSION_INFO}'\n`, { mode: 0o755 });
+  fs.rmSync(SESSION_INFO, { force: true });
+  const env = { ...process.env, XDG_CONFIG_HOME: config, DBUS_SESSION_BUS_ADDRESS: session.DBUS_SESSION_BUS_ADDRESS };
+  delete env.DISPLAY; delete env.WAYLAND_DISPLAY; delete env.WAYLAND_SOCKET; delete env.XAUTHORITY;
   kwin = spawn('kwin_wayland', ['--virtual', '--socket', WAYLAND_SOCKET, '--width', '1920', '--height', '1080',
-    '--no-lockscreen'], { env, stdio: 'ignore', detached: true });
-  const socket = path.join(process.env.XDG_RUNTIME_DIR, WAYLAND_SOCKET);
-  for (let i = 0; i < 100 && !fs.existsSync(socket); ++i) await sleep(100);
-  if (!fs.existsSync(socket)) throw new Error('the virtual KWin session did not start');
+    '--no-lockscreen', '--xwayland', probe], { env, stdio: 'ignore', detached: true });
+  for (let i = 0; i < 200 && !fs.existsSync(SESSION_INFO); ++i) await sleep(100);
+  if (!fs.existsSync(SESSION_INFO)) throw new Error('the virtual KWin session (with Xwayland) did not start');
+  const [display, xauth] = fs.readFileSync(SESSION_INFO, 'utf8').split('\n');
+  fs.rmSync(SESSION_INFO, { force: true });
+  if (!display) throw new Error('the virtual KWin session has no Xwayland');
+  session.DISPLAY = display;
+  if (xauth) session.XAUTHORITY = xauth;
   await sleep(1000);
 }
 
 function stopDisplay() {
-  if (kwin) try { process.kill(-kwin.pid, 'SIGTERM'); } catch {}
-  kwin = null;
+  for (const p of [kwin, dbus]) if (p) try { process.kill(-p.pid, 'SIGTERM'); } catch {}
+  kwin = dbus = null;
 }
 
 // Starts it without focus, with its windows off the screen; resolves to its pid.
 function launch(exe, args, env) {
   if (!WIN) {
-    env = { ...(env || process.env), WAYLAND_DISPLAY: WAYLAND_SOCKET };
-    delete env.DISPLAY; // Wayland only, for both browsers
+    env = { ...(env || process.env), WAYLAND_DISPLAY: WAYLAND_SOCKET, ...session };
+    if (!session.XAUTHORITY) delete env.XAUTHORITY; // the desktop's, not for this Xwayland
+    delete env.SESSION_MANAGER; // the desktop's session manager (Qt on X11 registers with it)
     const child = spawn(exe, args, { env, stdio: 'ignore', detached: true });
     child.unref();
     return new Promise((resolve, reject) => {
@@ -249,6 +275,8 @@ const ORIGIN_CONTINUE = `(function find(root) {
 })(document)?.click()`;
 
 let currentPid = 0;
+// No sound from either browser (YouTube and other sites start videos by themselves).
+const MUTE = '--mute-audio';
 
 // CPU used meanwhile by Brave instances that were already open (they compete for the machine).
 const otherBrave = () => new Map(processes().filter(p => p.name === BRAVE_NAME).map(p => [p.pid, p.cpu]));
@@ -265,7 +293,7 @@ async function runOnce(run) {
     fs.rmSync(path.join(BRAVE_PROFILE, 'Default'), { recursive: true, force: true });
     // On Linux: Wayland like CID, and no keyring prompts.
     const platformFlags = WIN ? ['--disable-features=CalculateNativeWinOcclusion'] : ['--ozone-platform=wayland', '--password-store=basic'];
-    currentPid = await launch(BRAVE, [`--user-data-dir=${BRAVE_PROFILE}`, `--remote-debugging-port=${port}`, '--no-first-run',
+    currentPid = await launch(BRAVE, [`--user-data-dir=${BRAVE_PROFILE}`, `--remote-debugging-port=${port}`, MUTE, '--no-first-run',
       '--no-default-browser-check', '--disable-session-crashed-bubble', '--hide-crash-restore-bubble',
       ...platformFlags, ...first]);
   } else {
@@ -276,8 +304,7 @@ async function runOnce(run) {
     fs.mkdirSync(CID_LOCAL, { recursive: true });
     fs.writeFileSync(path.join(CID_LOCAL, 'cid.conf'), '[General]\ndefaultBrowserAsked=true\n' + (run.conf || ''));
     const env = { ...process.env, ...(run.env || {}), CID_REMOTE_DEBUGGING: String(port), CID_PROFILE };
-    delete env.CID_CHROMIUM_FLAGS;
-    if (run.flags) env.CID_CHROMIUM_FLAGS = run.flags;
+    env.CID_CHROMIUM_FLAGS = [MUTE, run.flags].filter(Boolean).join(' ');
     currentPid = await launch(run.exe || CID, first, env);
   }
   const t0 = Date.now();

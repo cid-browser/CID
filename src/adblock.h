@@ -21,6 +21,9 @@ class QNetworkAccessManager;
 //    request only rules whose keywords appear in the URL are checked (like uBlock).
 //  - uBlock's scriptlets ("##+js(…)"): packed for renderers, which run them in the
 //    pages (see scriptlets.h), as Brave does.
+//  - uBlock's redirects ("$redirect=noop.js"): some blocked requests get one of uBlock's
+//    neutral resources instead of failing, as in uBlock and Brave. Sites that check for
+//    an ad blocker (YouTube) watch whether their ad scripts and requests fail.
 class AdBlock : public QObject
 {
     Q_OBJECT
@@ -33,9 +36,16 @@ public:
     bool isEnabled() const { return m_enabled.load(std::memory_order_relaxed); }
     void setEnabled(bool enabled);
 
+    // One of uBlock's neutral resources (an empty script, a 1x1 GIF…). None: no mimeType.
+    struct Redirect {
+        QByteArray mimeType;
+        QByteArray body;
+    };
+
     // Should this request be blocked? firstParty is the page making it; resourceType, CEF's
-    // (cef_resource_type_t). Thread-safe: CEF asks on its IO thread.
-    bool shouldBlock(const QUrl &url, const QUrl &firstParty, int resourceType);
+    // (cef_resource_type_t). Thread-safe: CEF asks on its IO thread. If it is blocked and
+    // the lists say so, *redirect is what to answer it with instead of failing it.
+    bool shouldBlock(const QUrl &url, const QUrl &firstParty, int resourceType, Redirect *redirect = nullptr);
 
     // Element hiding (the lists' "##" rules), as CSS that hides what they select. For a
     // page of this host: its site's rules and the generic ones every page gets.
@@ -71,7 +81,14 @@ public:
         quint16 includes = 0;
         quint16 excludes = 0;
         quint32 domainsAt = 0;
+        // $redirect=name / $redirect-rule=name: Rules::resources[resource - 1] answers the
+        // request. redirect= also blocks; redirect-rule= only redirects what other rules
+        // block. An exception with either (kNoRedirect) cancels redirects instead.
+        quint16 resource = 0;
+        bool redirectOnly = false;
+        qint8 priority = 0; // "name:5": the highest wins
     };
+    static constexpr quint16 kNoRedirect = 0xffff;
 
     using Index = std::vector<std::pair<size_t, quint32>>; // (hash, index into patterns), sorted
 
@@ -96,6 +113,7 @@ public:
         Index byDomain; // patterns that follow ||domain
         Index byToken;  // generic patterns, by keyword
         std::vector<size_t> domains; // see Pattern::domainsAt
+        std::vector<Redirect> resources; // see Pattern::resource
         Cosmetic cosmetic;
         std::shared_ptr<const std::string> scriptlets; // packed, see scriptlets()
     };

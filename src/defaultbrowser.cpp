@@ -89,7 +89,7 @@ void registerApp()
     client.setValue(QStringLiteral("Capabilities/StartMenu/StartMenuInternet"), QStringLiteral("CID"));
     for (const char *scheme : {"http", "https"})
         client.setValue(QStringLiteral("Capabilities/URLAssociations/") + QLatin1String(scheme), kProgId);
-    for (const char *ext : {".htm", ".html", ".shtml", ".xht", ".xhtml"})
+    for (const char *ext : {".htm", ".html", ".shtml", ".xht", ".xhtml", ".pdf"})
         client.setValue(QStringLiteral("Capabilities/FileAssociations/") + QLatin1String(ext), kProgId);
     client.sync();
 

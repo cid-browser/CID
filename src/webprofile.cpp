@@ -14,8 +14,6 @@
 
 namespace {
 
-QList<QPointer<Download>> g_downloads;
-
 QString iconDir()
 {
     return dataPath(QStringLiteral("favicons"), QStandardPaths::AppLocalDataLocation);
@@ -114,15 +112,4 @@ void WebProfile::storeIcon(const QUrl &page, const QImage &image)
     if (!m_offTheRecord && QDir().mkpath(iconDir()))
         image.scaled(32, 32, Qt::KeepAspectRatio, Qt::SmoothTransformation)
             .save(iconFile(key), "PNG");
-}
-
-const QList<QPointer<Download>> &WebProfile::downloads()
-{
-    return g_downloads;
-}
-
-void WebProfile::addDownload(Download *download)
-{
-    g_downloads.removeAll(nullptr);
-    g_downloads.append(download);
 }

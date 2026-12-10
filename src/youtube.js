@@ -7,23 +7,18 @@
 
 // YouTube ad blocking (only injected when the ad blocker is on), the fallback: uBlock's
 // scriptlets take the ads out of the player's data, with uBlock's answers to YouTube's
-// counter-measures, kept up to date by its lists (see scriptlets.h). This hides what is
-// left of them on the page and, should a video ad start anyway (YouTube changed something
-// the lists haven't caught up with yet), keeps it out of sight and skips it.
+// counter-measures, kept up to date by its lists (see scriptlets.h). Should a video ad
+// start anyway (YouTube changed something the lists haven't caught up with yet), this
+// keeps it out of sight and skips it.
 (() => {
     'use strict';
 
-    // Ads on the home page, the sidebar and below the video; and, while a video ad is on
-    // (until it is skipped, below), the player: it stays black, nothing of the ad is seen.
-    // Transparent rather than hidden, so that its skip button can still be clicked.
+    // While a video ad is on (until it is skipped, below), the player: it stays black,
+    // nothing of the ad is seen. Transparent rather than hidden, so that its skip button can
+    // still be clicked. The ad slots of the page (#player-ads, ytd-ad-slot-renderer…) are
+    // left to the lists: YouTube checks whether they are hidden and, if they are, shows its
+    // anti-adblock notice and holds the player back (uBlock even keeps #player-ads shown).
     const css = `
-        ytd-ad-slot-renderer, ytd-in-feed-ad-layout-renderer, ytd-banner-promo-renderer,
-        ytd-promoted-sparkles-web-renderer, ytd-promoted-video-renderer, ytd-display-ad-renderer,
-        ytd-statement-banner-renderer, ytd-player-legacy-desktop-watch-ads-renderer,
-        ytd-rich-item-renderer:has(> #content > ytd-ad-slot-renderer),
-        #masthead-ad, #player-ads, .ytp-ad-overlay-container, .ytp-featured-product,
-        ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-ads"]
-        { display: none !important; }
         .html5-video-player:is(.ad-showing, .ad-interrupting) :is(video, .video-ads,
             .ytp-ad-module, .ytp-ad-player-overlay-layout, .ytp-chrome-top, .ytp-chrome-bottom,
             .ytp-gradient-top, .ytp-gradient-bottom, .ytp-ad-persistent-progress-bar-container)

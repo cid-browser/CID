@@ -1,11 +1,10 @@
 #include "translatepopup.h"
 #include "translator.h"
 
-#include <QBuffer>
 #include <QComboBox>
 #include <QHBoxLayout>
 #include <QIcon>
-#include <QImageReader>
+#include <QPainterPath>
 #include <QLabel>
 #include <QPainter>
 #include <QPixmap>
@@ -13,46 +12,108 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 
+#include <cctype>
+
 namespace {
 
 constexpr int kWidth = 320;
 
-// The translate symbol (文A) from Chrome and Brave.
-const char kTranslateSvg[] =
-    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='%1' d='M12.87 15.07l-2.54-2.51.03-.03"
-    "c1.74-1.94 2.98-4.17 3.71-6.53H17V4h-7V2H8v2H1v1.99h11.17C11.5 7.92 10.44 9.75 9 11.35 8.07 10.32 7.3 9.19 "
-    "6.69 8h-2c.73 1.63 1.73 3.17 2.98 4.56l-5.09 5.02L4 19l5-5 3.11 3.11.76-2.04zM18.5 10h-2L12 22h2l1.12-3h4.75"
-    "L21 22h2l-4.5-12zm-2.62 7l1.62-4.33L19.12 17h-3.24z'/></svg>";
+// The translate symbol (文A) from Chrome and Brave, as an SVG path on a 24×24 grid.
+const char kTranslatePath[] =
+    "M12.87 15.07l-2.54-2.51.03-.03c1.74-1.94 2.98-4.17 3.71-6.53H17V4h-7V2H8v2H1v1.99h11.17C11.5 7.92 10.44 9.75 9 "
+    "11.35 8.07 10.32 7.3 9.19 6.69 8h-2c.73 1.63 1.73 3.17 2.98 4.56l-5.09 5.02L4 19l5-5 3.11 3.11.76-2.04zM18.5 "
+    "10h-2L12 22h2l1.12-3h4.75L21 22h2l-4.5-12zm-2.62 7l1.62-4.33L19.12 17h-3.24z";
+
+// The SVG path commands it uses (M L H V C Z, absolute and relative), drawn with
+// QPainter: no need for Qt's SVG plugin, which isn't always installed.
+QPainterPath svgPath(const char *d)
+{
+    QPainterPath path;
+    QPointF pos, start;
+    char command = 0;
+    const char *c = d;
+    const auto number = [&c]() {
+        while (*c == ' ' || *c == ',')
+            ++c;
+        // By hand: strtod follows the locale, and in Spanish expects a decimal comma.
+        double sign = 1, value = 0, scale = 0;
+        if (*c == '-' || *c == '+')
+            sign = *c++ == '-' ? -1 : 1;
+        for (; std::isdigit(static_cast<unsigned char>(*c)) || (*c == '.' && scale == 0); ++c) {
+            if (*c == '.')
+                scale = 1;
+            else if (scale == 0)
+                value = value * 10 + (*c - '0');
+            else
+                value += (*c - '0') * (scale /= 10);
+        }
+        return sign * value;
+    };
+    for (;;) {
+        while (*c == ' ' || *c == ',')
+            ++c;
+        if (!*c)
+            break;
+        if (std::isalpha(static_cast<unsigned char>(*c)))
+            command = *c++;
+        const bool rel = std::islower(static_cast<unsigned char>(command));
+        const QPointF base = rel ? pos : QPointF();
+        switch (std::toupper(static_cast<unsigned char>(command))) {
+        case 'M': {
+            const double x = number(), y = number();
+            pos = base + QPointF(x, y);
+            path.moveTo(pos);
+            start = pos;
+            command = rel ? 'l' : 'L'; // more pairs after M are lines
+            break;
+        }
+        case 'L': {
+            const double x = number(), y = number();
+            pos = base + QPointF(x, y);
+            path.lineTo(pos);
+            break;
+        }
+        case 'H':
+            pos.setX((rel ? pos.x() : 0) + number());
+            path.lineTo(pos);
+            break;
+        case 'V':
+            pos.setY((rel ? pos.y() : 0) + number());
+            path.lineTo(pos);
+            break;
+        case 'C': {
+            const double x1 = number(), y1 = number(), x2 = number(), y2 = number(), x = number(), y = number();
+            path.cubicTo(base + QPointF(x1, y1), base + QPointF(x2, y2), base + QPointF(x, y));
+            pos = base + QPointF(x, y);
+            break;
+        }
+        case 'Z':
+            path.closeSubpath();
+            pos = start;
+            command = 0;
+            break;
+        default:
+            return path; // not used by this icon
+        }
+    }
+    return path;
+}
 
 QIcon makeIcon(const QColor &color)
 {
+    static const QPainterPath shape = svgPath(kTranslatePath);
     QIcon icon;
-    const QByteArray svg = QString::fromLatin1(kTranslateSvg).arg(color.name()).toLatin1();
-    for (int size : {16, 32}) {
-        QBuffer buffer;
-        buffer.setData(svg);
-        buffer.open(QIODevice::ReadOnly);
-        QImageReader reader(&buffer, "svg");
-        reader.setScaledSize(QSize(size, size));
-        const QImage image = reader.read();
-        if (!image.isNull())
-            icon.addPixmap(QPixmap::fromImage(image));
-    }
-    if (icon.isNull()) { // without Qt's SVG plugin: a simple drawing
-        for (int size : {16, 32}) {
-            QPixmap pm(size, size);
-            pm.fill(Qt::transparent);
-            QPainter p(&pm);
-            p.setRenderHint(QPainter::TextAntialiasing);
-            QFont f;
-            f.setPixelSize(size * 3 / 4);
-            f.setBold(true);
-            p.setFont(f);
-            p.setPen(color);
-            p.drawText(pm.rect(), Qt::AlignCenter, QStringLiteral("A"));
-            p.end();
-            icon.addPixmap(pm);
-        }
+    for (int size : {16, 20, 24, 32, 48}) {
+        QPixmap pm(size, size);
+        pm.fill(Qt::transparent);
+        QPainter p(&pm);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.scale(size / 24.0, size / 24.0);
+        p.setPen(Qt::NoPen);
+        p.setBrush(color);
+        p.drawPath(shape);
+        p.end();
+        icon.addPixmap(pm);
     }
     return icon;
 }
