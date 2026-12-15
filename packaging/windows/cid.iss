@@ -493,17 +493,30 @@ begin
   end;
 end;
 
-{ Closes every running CID: politely first (its windows get WM_CLOSE), then by force. }
+{ Closes every running CID: politely first (its windows get WM_CLOSE), then by force.
+  Never with taskkill /T: whatever CID started would go down with it, and a folder window
+  that CID opened (by older versions, as its child explorer.exe) would take with it the
+  installer started from that window. Chromium's subprocesses are cid.exe too; Tor and
+  wireproxy are closed only when they are the ones in CID's folder. }
 procedure CloseCid;
 var
   Code: Integer;
+  Dir: String;
 begin
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM cid.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
   if Code = 0 then begin { there was one running }
     Sleep(2500);
-    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM cid.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
-    Sleep(500);
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM cid.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
   end;
+  Dir := AddBackslash(ExpandConstant('{app}'));
+  StringChangeEx(Dir, '''', '''''', True); { a quote inside a PowerShell '...' string }
+  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+       '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "' +
+       'Get-Process tor,tor-gencert,wireproxy -ErrorAction SilentlyContinue | ' +
+       'Where-Object { $_.Path -and $_.Path.StartsWith(''' + Dir + ''', ''OrdinalIgnoreCase'') } | ' +
+       'Stop-Process -Force -ErrorAction SilentlyContinue"',
+       '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Sleep(500);
 end;
 
 { Earlier installers could install for all users (C:\Program Files\CID). That copy is

@@ -4,8 +4,10 @@
 #include "browserwindow.h"
 #include "downloads.h"
 #include "engine.h"
+#include "popupwindow.h"
 #include "profile.h"
 #include "qtcef.h"
+#include "settings.h"
 #include "translator.h"
 #include "webprofile.h"
 
@@ -14,12 +16,14 @@
 #include <QClipboard>
 #include <QColor>
 #include <QDir>
+#include <QFileDialog>
 #include <QFileInfo>
 #include <QImage>
 #include <QJsonArray>
 #include <QKeySequence>
 #include <QRegularExpression>
 #include <QResizeEvent>
+#include <QSettings>
 #include <QTimer>
 
 #include "include/cef_client.h"
@@ -241,18 +245,29 @@ public:
     // ---- Life span ----
 
     bool OnBeforePopup(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, int, const CefString &targetUrl,
-                       const CefString &, cef_window_open_disposition_t disposition, bool, const CefPopupFeatures &,
-                       CefWindowInfo &windowInfo, CefRefPtr<CefClient> &client, CefBrowserSettings &settings,
-                       CefRefPtr<CefDictionaryValue> &extraInfo, bool *) override
+                       const CefString &, cef_window_open_disposition_t disposition, bool,
+                       const CefPopupFeatures &features, CefWindowInfo &windowInfo, CefRefPtr<CefClient> &client,
+                       CefBrowserSettings &settings, CefRefPtr<CefDictionaryValue> &extraInfo, bool *) override
     {
-        // Popups and "open in new window" open as tabs: a single window is lighter. The
-        // popup keeps its link to the page that opened it (sign-in windows need it).
+        // A window the page gives a size (window.open with width/height: sign-in windows)
+        // opens as a small window, as in other browsers. Other popups and "open in new
+        // window" open as tabs: a single window is lighter. Either way the popup keeps
+        // its link to the page that opened it (sign-in windows need it).
         if (!m_view || !m_view->m_window)
             return true;
-        WebView *tab = m_view->m_window->newPopupTab(disposition != CEF_WOD_NEW_BACKGROUND_TAB);
+        WebView *tab = nullptr;
+        QSize size = m_view->size(); // a tab: the size of the one it comes from
+        if (disposition == CEF_WOD_NEW_POPUP && (features.widthSet || features.heightSet)) {
+            const QSize requested(features.widthSet ? features.width : 0, features.heightSet ? features.height : 0);
+            auto *popup = new PopupWindow(m_view->m_window, m_view->m_profile, requested);
+            tab = popup->view();
+            size = tab->size();
+        } else {
+            tab = m_view->m_window->newPopupTab(disposition != CEF_WOD_NEW_BACKGROUND_TAB);
+        }
         if (!tab)
             return true;
-        windowInfo = childWindow(tab->m_host, m_view->size()); // the size of the tab it comes from
+        windowInfo = childWindow(tab->m_host, size);
         settings.background_color = kPageBackground;
         client = tab->m_client;
         extraInfo = scriptletsInfo();
@@ -274,8 +289,8 @@ public:
     {
         // window.close() from the page: the tab decides. Never let CEF send WM_CLOSE to
         // the browser window (it would close every tab).
-        if (WebView *view = m_view)
-            QTimer::singleShot(0, view, [view] { emit view->windowCloseRequested(); });
+        if (m_view)
+            m_view->requestWindowClose();
         return true;
     }
 
@@ -486,16 +501,45 @@ public:
     bool OnBeforeDownload(CefRefPtr<CefBrowser>, CefRefPtr<CefDownloadItem> item, const CefString &suggestedName,
                           CefRefPtr<CefBeforeDownloadCallback> callback) override
     {
-        const QString dir = WebProfile::downloadPath();
-        QDir().mkpath(dir);
-        const QString name = uniqueDownloadName(dir, fromCef(suggestedName));
+        // As in other browsers, the system's "Save as" dialog asks where each download goes,
+        // opening in the folder used last time. The item can't be kept: what is needed of it
+        // is copied, and the dialog opens once CEF is out of this call.
         QString url = fromCef(item->GetOriginalUrl());
         if (url.isEmpty())
             url = fromCef(item->GetURL());
-        Download *download = Downloads::instance()->create(dir, name, QUrl(url), m_view ? m_view->profile() : nullptr);
-        download->m_total = item->GetTotalBytes();
-        activeDownloads().insert(item->GetId(), download);
-        callback->Continue(toCef(QDir::toNativeSeparators(dir + QLatin1Char('/') + name)), false);
+        const QString suggested = fromCef(suggestedName);
+        const int id = item->GetId();
+        const qint64 total = item->GetTotalBytes();
+        const QUrl itemUrl = urlFromCef(item->GetURL());
+        CefRefPtr<WebClient> self(this);
+        QTimer::singleShot(0, qApp, [self, callback, url, suggested, id, total, itemUrl] {
+            self->saveDownload(callback, url, suggested, id, total, itemUrl);
+        });
+        return true;
+    }
+
+    void saveDownload(CefRefPtr<CefBeforeDownloadCallback> callback, const QString &url, const QString &suggested,
+                      int id, qint64 total, const QUrl &itemUrl)
+    {
+        QSettings settings = appSettings();
+        QString lastDir = settings.value(QStringLiteral("downloads/lastFolder")).toString();
+        if (lastDir.isEmpty() || !QFileInfo(lastDir).isDir())
+            lastDir = WebProfile::downloadPath();
+        QDir().mkpath(lastDir);
+        QWidget *parent = m_view ? m_view->window() : QApplication::activeWindow();
+        const QString chosen = QFileDialog::getSaveFileName(
+            parent, WebView::tr("Guardar como"), lastDir + QLatin1Char('/') + uniqueDownloadName(lastDir, suggested));
+        // Cancelled: dropping the callback cancels the download, and it is not listed.
+        Download *download = nullptr;
+        if (!chosen.isEmpty()) {
+            const QFileInfo file(chosen);
+            settings.setValue(QStringLiteral("downloads/lastFolder"), file.absolutePath());
+            download = Downloads::instance()->create(file.absolutePath(), file.fileName(), QUrl(url),
+                                                     m_view ? m_view->profile() : nullptr);
+            download->m_total = total;
+            activeDownloads().insert(id, download);
+            callback->Continue(toCef(QDir::toNativeSeparators(chosen)), false);
+        }
         if (m_view) {
             // A tab opened just for this download (a link from another program, a
             // target=_blank link) never gets a page: as in Brave, it goes away. Its address
@@ -503,16 +547,15 @@ public:
             const QUrl shown = m_view->m_url;
             const bool emptyTab = !m_view->m_canGoBack
                                   && (shown.isEmpty() || shown == QUrl(QStringLiteral("about:blank"))
-                                      || shown == QUrl(url) || shown == urlFromCef(item->GetURL()));
+                                      || shown == QUrl(url) || shown == itemUrl);
             if (emptyTab)
                 m_view->m_pending = QUrl();
-            if (BrowserWindow *window = m_view->browserWindow())
+            if (BrowserWindow *window = m_view->browserWindow(); window && (download || emptyTab))
                 QTimer::singleShot(0, window, [window, view = QPointer<WebView>(m_view), emptyTab,
                                                d = QPointer<Download>(download)] {
                     window->downloadStarted(d, emptyTab ? view.data() : nullptr);
                 });
         }
-        return true;
     }
 
     void OnDownloadUpdated(CefRefPtr<CefBrowser>, CefRefPtr<CefDownloadItem> item,
@@ -795,8 +838,20 @@ void WebView::browserCreated(CefRefPtr<CefBrowser> browser)
 
 void WebView::browserClosed(CefRefPtr<CefBrowser> browser)
 {
-    if (m_browser && m_browser->IsSame(browser))
-        resetBrowserState();
+    if (!m_browser || !m_browser->IsSame(browser))
+        return;
+    resetBrowserState();
+    // Closed without CID asking (it detaches first, see closeBrowser): by the page, with
+    // window.close(). In Chrome style that comes here only, without DoClose: the tab or
+    // the popup window goes too, instead of staying blank.
+    requestWindowClose();
+}
+
+void WebView::requestWindowClose()
+{
+    if (std::exchange(m_closeRequested, true))
+        return;
+    QTimer::singleShot(0, this, [this] { emit windowCloseRequested(); });
 }
 
 void WebView::setUp()

@@ -17,6 +17,12 @@
 
 #include <algorithm>
 
+#ifdef Q_OS_WIN
+#include <string>
+#include <windows.h>
+#include <shlobj.h>
+#endif
+
 namespace {
 
 constexpr int kMaxSaved = 100; // downloads kept in the history
@@ -47,9 +53,17 @@ void showInFolder(const QString &path)
 {
     const QString folder = QFileInfo(path).absolutePath();
 #ifdef Q_OS_WIN
-    if (QProcess::startDetached(QStringLiteral("explorer.exe"),
-                                {QStringLiteral("/select,") + QDir::toNativeSeparators(path)}))
-        return;
+    // Through the shell, not by starting explorer.exe: that would be a child of CID, and the
+    // folder window (with whatever is started from it, such as CID's installer) would then go
+    // down with CID's process tree when the installer closes CID.
+    const std::wstring native = QDir::toNativeSeparators(path).toStdWString();
+    PIDLIST_ABSOLUTE item = nullptr;
+    if (SUCCEEDED(SHParseDisplayName(native.c_str(), nullptr, &item, 0, nullptr))) {
+        const HRESULT result = SHOpenFolderAndSelectItems(item, 0, nullptr, 0);
+        ILFree(item);
+        if (SUCCEEDED(result))
+            return;
+    }
 #else
     // The file manager's D-Bus interface (Dolphin, Nautilus, Nemo…); if it doesn't answer, the folder.
     auto *process = new QProcess(qApp);

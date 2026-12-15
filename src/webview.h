@@ -177,6 +177,7 @@ private:
     void unparkBrowser(); // after: into the new parent
     void browserCreated(CefRefPtr<CefBrowser> browser);
     void browserClosed(CefRefPtr<CefBrowser> browser);
+    void requestWindowClose(); // the page closes itself: windowCloseRequested, once
     void setUp(); // scripts, dark mode… then the pending load
     void finishSetUp();
     void syncScripts();
@@ -208,6 +209,7 @@ private:
     QWidget *m_host; // native window the browser is a child of
     bool m_creating = false;
     bool m_alloy = false;
+    bool m_closeRequested = false;
     bool m_ready = false; // set up: loads may go through
     bool m_warming = false; // on the blank page it starts with: its events aren't shown
     bool m_pruneHistory = false; // the blank page is still in the history

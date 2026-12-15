@@ -1725,6 +1725,8 @@ void BrowserWindow::downloadStarted(Download *download, WebView *emptyTab)
             emptyTab->load(StartPage::url(m_private));
         }
     }
+    if (!download) // "Save as" was cancelled: only the empty tab had to go
+        return;
     // Not over cid:descargas, which already shows it.
     if (WebView *view = currentView(); view && view->url() == StartPage::downloadsUrl())
         return;

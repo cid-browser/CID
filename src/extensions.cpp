@@ -218,32 +218,38 @@ QString Extensions::compatScript(int windowId)
 
 void Extensions::fixServiceWorkers()
 {
-    // Every service worker is attached as it starts, paused before its code runs: an
-    // extension's gets the script first. Then it goes on, and is detached (while attached
-    // it would never stop when idle).
+    // An extension's service worker gets the script as it starts, then is detached (while
+    // attached it would never stop when idle). Its code has run by then: calls made
+    // later, from its event listeners (nearly all of them), go through the script.
+    // Not Target.setAutoAttach, which would get it before its code runs: with
+    // auto-attach on at the browser level, every page's window.open hangs, in Chrome
+    // style ("Sign in with Google" stayed a blank tab, and its opener's renderer paused).
+    // Discovering targets only watches.
     DevToolsPipe *pipe = DevToolsPipe::instance();
     if (!pipe->isRunning())
         return;
     connect(pipe, &DevToolsPipe::event, this, [pipe](const QString &method, const QJsonObject &params, const QString &) {
-        if (method != QLatin1String("Target.attachedToTarget"))
+        if (method != QLatin1String("Target.targetCreated"))
             return;
-        const QString session = params.value(QStringLiteral("sessionId")).toString();
-        const QString url = params.value(QStringLiteral("targetInfo")).toObject().value(QStringLiteral("url")).toString();
-        auto resume = [pipe, session] {
-            pipe->send(QStringLiteral("Runtime.runIfWaitingForDebugger"), {}, session);
-            pipe->send(QStringLiteral("Target.detachFromTarget"), {{QStringLiteral("sessionId"), session}});
-        };
-        if (!url.startsWith(QLatin1String("chrome-extension://"))) {
-            resume();
+        const QJsonObject target = params.value(QStringLiteral("targetInfo")).toObject();
+        if (target.value(QStringLiteral("type")).toString() != QLatin1String("service_worker")
+            || !target.value(QStringLiteral("url")).toString().startsWith(QLatin1String("chrome-extension://")))
             return;
-        }
-        pipe->send(QStringLiteral("Runtime.evaluate"), {{QStringLiteral("expression"), compatScript()}}, session,
-                   [resume](bool, const QJsonObject &) { resume(); });
+        pipe->send(QStringLiteral("Target.attachToTarget"),
+                   {{QStringLiteral("targetId"), target.value(QStringLiteral("targetId"))}, {QStringLiteral("flatten"), true}},
+                   {}, [pipe](bool ok, const QJsonObject &result) {
+                       const QString session = result.value(QStringLiteral("sessionId")).toString();
+                       if (!ok || session.isEmpty())
+                           return;
+                       pipe->send(QStringLiteral("Runtime.evaluate"), {{QStringLiteral("expression"), compatScript()}},
+                                  session, [pipe, session](bool, const QJsonObject &) {
+                                      pipe->send(QStringLiteral("Target.detachFromTarget"),
+                                                 {{QStringLiteral("sessionId"), session}});
+                                  });
+                   });
     });
-    pipe->send(QStringLiteral("Target.setAutoAttach"),
-               {{QStringLiteral("autoAttach"), true},
-                {QStringLiteral("waitForDebuggerOnStart"), true},
-                {QStringLiteral("flatten"), true},
+    pipe->send(QStringLiteral("Target.setDiscoverTargets"),
+               {{QStringLiteral("discover"), true},
                 {QStringLiteral("filter"), QJsonArray{QJsonObject{{QStringLiteral("type"), QStringLiteral("service_worker")}}}}});
 }
 

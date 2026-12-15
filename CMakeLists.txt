@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(CID VERSION 0.1.2 DESCRIPTION "Minimal Chromium-based web browser" LANGUAGES C CXX)
+project(CID VERSION 0.1.3 DESCRIPTION "Minimal Chromium-based web browser" LANGUAGES C CXX)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
@@ -76,6 +76,7 @@ set(CID_SOURCES
     src/lineicons.cpp src/lineicons.h
     src/flags.cpp src/flags.h
     src/extensionpopup.cpp src/extensionpopup.h
+    src/popupwindow.cpp src/popupwindow.h
     src/extensions.cpp src/extensions.h
     src/devtoolspipe.cpp src/devtoolspipe.h
     src/vpnpopup.cpp src/vpnpopup.h
@@ -172,7 +173,7 @@ target_compile_definitions(${CID_APP} PRIVATE
 )
 if(WIN32)
     target_compile_definitions(${CID_APP} PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
-    target_link_libraries(${CID_APP} PRIVATE shell32) # SHChangeNotify (default browser)
+    target_link_libraries(${CID_APP} PRIVATE shell32) # SHChangeNotify (default browser), SHOpenFolderAndSelectItems (downloads)
 endif()
 
 # Icon embedded in the program (window / taskbar).
