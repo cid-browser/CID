@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(CID VERSION 0.1.3 DESCRIPTION "Minimal Chromium-based web browser" LANGUAGES C CXX)
+project(CID VERSION 0.1.4 DESCRIPTION "Minimal Chromium-based web browser" LANGUAGES C CXX)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
@@ -83,6 +83,7 @@ set(CID_SOURCES
     src/bookmarksbar.cpp src/bookmarksbar.h
     src/startpage.cpp src/startpage.h
     src/library.cpp src/library.h
+    src/passwords.cpp src/passwords.h
     src/profile.cpp src/profile.h
     src/style.cpp src/style.h
     src/titlebar.cpp src/titlebar.h

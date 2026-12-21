@@ -133,6 +133,11 @@ void Bubble::place()
             if (!w->testAttribute(Qt::WA_WState_ExplicitShowHide))
                 w->show();
     }
+    // Wrapped labels: the layout's size hint guesses their width and falls short of
+    // lines (the bubble got cut off at the bottom). The real width is known: ask the
+    // content for its height at that width.
+    if (m_content && m_content->hasHeightForWidth())
+        m_content->setFixedHeight(m_content->heightForWidth(m_width - 2));
     layout()->activate(); // while hidden it hasn't computed its size yet
     resize(m_width, sizeHint().height());
     // Downward and toward the window center: on a right-side button it grows to

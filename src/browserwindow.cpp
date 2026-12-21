@@ -1650,6 +1650,8 @@ void BrowserWindow::showMainMenu(QWidget *anchor)
                   tr("Descargas"), [this] { openInternal(StartPage::downloadsUrl()); }, tr("Ctrl+J"));
     menu->addItem(LineIcons::icon(LineIcons::Kind::Bookmarks), tr("Marcadores"),
                   [this] { openInternal(StartPage::bookmarksUrl()); }, tr("Ctrl+Mayús+O"));
+    menu->addItem(LineIcons::icon(LineIcons::Kind::Key),
+                  tr("Contraseñas"), [this] { openInternal(StartPage::passwordsUrl()); });
     menu->addItem(LineIcons::icon(LineIcons::Kind::Puzzle),
                   tr("Extensiones"), [this] { openInternal(StartPage::extensionsUrl()); });
     menu->addItem(LineIcons::icon(LineIcons::Kind::Settings),

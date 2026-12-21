@@ -109,6 +109,13 @@ QPainterPath shape(Kind kind)
         p.translate(-0.75, 0.75);
         break;
     }
+    case Kind::Key:
+        // A ring and a shaft with two teeth, at an angle.
+        p.addEllipse(QRectF(3, 11, 9, 9));
+        line(p, 10.7, 12.3, 20.5, 2.5);
+        line(p, 16, 7, 19, 10);
+        line(p, 19, 4, 21, 6);
+        break;
     case Kind::History: {
         const QRectF circle(3, 3, 18, 18);
         p.arcMoveTo(circle, 180);

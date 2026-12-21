@@ -37,7 +37,10 @@
     background: var(--side);
     border-right: 1px solid var(--line);
     user-select: none;
+    display: flex; flex-direction: column;
   }
+  .version { position: fixed; right: 18px; bottom: 12px; font-size: 12px; color: var(--muted); opacity: 0.55; pointer-events: none; }
+  .version[hidden] { display: none; }
   .brand { display: flex; align-items: center; gap: 10px; padding: 0 10px 22px; font-weight: 600; font-size: 16px; }
   .brand img { width: 28px; height: 28px; -webkit-user-drag: none; }
   nav a {
@@ -48,6 +51,7 @@
   nav a svg { width: 18px; height: 18px; }
   nav a:hover { background: var(--hover); color: var(--text); }
   nav a.on { background: var(--accent-soft); color: var(--accent); }
+  nav [hidden] { display: none; }
 
   /* ---- Content ---- */
   main { flex: 1; min-width: 0; overflow-y: auto; }
@@ -79,6 +83,7 @@
   }
   .action:hover { background: var(--accent-soft); border-color: var(--accent); }
   .action[hidden] { display: block; visibility: hidden; }
+  a.action { display: inline-grid; place-items: center; box-sizing: border-box; text-decoration: none; }
 
   .column { max-width: 880px; margin: 0 auto; padding: 22px 32px 60px; }
   h2 { margin: 26px 4px 10px; font-size: 13px; font-weight: 600; color: var(--muted); }
@@ -131,6 +136,7 @@
   /* Import and export */
   .transfer { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
   .transfer .card { padding: 22px; display: flex; flex-direction: column; gap: 10px; }
+  .transfer .card + .card { margin-top: 0; } /* side by side: aligned */
   .transfer .badge {
     width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center;
     background: var(--accent-soft); color: var(--accent);
@@ -207,6 +213,35 @@
   .dialog button.danger { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
   .dialog button.danger:hover { filter: brightness(1.1); }
 
+  /* ---- Passwords ---- */
+  .row .site { flex: none; width: 34%; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .row .user { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); font-size: 13px; }
+  .row .secret {
+    flex: none; width: 160px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+    color: var(--muted); font: 13px ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", monospace;
+  }
+  .row .secret.shown { color: var(--text); }
+  .row .secret.done { color: var(--accent); font-family: inherit; }
+  .dialog.form { width: min(460px, 92vw); }
+  .form label { display: block; margin: 14px 0 6px; font-size: 12.5px; font-weight: 500; color: var(--muted); }
+  .form label:first-of-type { margin-top: 4px; }
+  .form input, .form textarea {
+    width: 100%; box-sizing: border-box; height: 36px; padding: 0 12px; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--bg); color: var(--text); font: inherit;
+  }
+  .form textarea { height: 72px; padding: 8px 12px; resize: vertical; }
+  .form input:focus, .form textarea:focus { outline: none; border-color: var(--accent); }
+  .form input[readonly] { color: var(--muted); }
+  .form .with-tool { position: relative; }
+  .form .with-tool input { padding-right: 42px; }
+  .form .with-tool .tool { position: absolute; right: 3px; top: 3px; }
+  .form .error { margin: 12px 0 0; color: var(--accent); font-size: 13px; }
+  .form .buttons { margin-top: 20px; }
+  .conflicts { max-height: 240px; overflow-y: auto; margin: 0 0 18px; }
+  .conflicts label { display: flex; align-items: center; gap: 10px; padding: 7px 4px; cursor: pointer; }
+  .conflicts input { accent-color: var(--accent); }
+  .conflicts .user { color: var(--muted); font-size: 13px; }
+
   /* ---- Extensions ---- */
   .ext { display: flex; align-items: center; gap: 14px; padding: 12px 10px 12px 14px; border-radius: 8px; }
   .ext + .ext { border-top: 1px solid var(--line); border-radius: 0; }
@@ -251,11 +286,33 @@
   .setting .text { flex: 1; min-width: 0; }
   .setting .name { font-weight: 500; }
   .setting .desc { margin-top: 3px; color: var(--muted); font-size: 13px; line-height: 1.45; }
-  .setting select {
-    flex: none; min-width: 220px; height: 36px; padding: 0 12px; border-radius: 8px;
-    border: 1px solid var(--line); background: var(--surface); color: var(--text); font: inherit; cursor: pointer;
+  /* Dropdown in CID's style (a <select> opens the system's list). */
+  .dropdown { position: relative; flex: none; min-width: 220px; }
+  .dropdown > button {
+    display: flex; align-items: center; gap: 10px; width: 100%; height: 36px; padding: 0 12px 0 14px;
+    border-radius: 8px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; text-align: left;
   }
-  .setting select:focus { outline: none; border-color: var(--accent); }
+  .dropdown > button span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dropdown > button svg { flex: none; width: 16px; height: 16px; color: var(--muted); transition: transform .15s; }
+  .dropdown > button:hover { border-color: #3d3e44; }
+  .dropdown > button:focus-visible, .dropdown.open > button { outline: none; border-color: var(--accent); }
+  .dropdown.open > button svg { transform: rotate(180deg); }
+  .dropdown .menu {
+    position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 6px);
+    max-height: 300px; overflow-y: auto; padding: 6px;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  }
+  .dropdown .menu[hidden] { display: none; }
+  .dropdown .item {
+    display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px;
+    border-radius: 7px; cursor: pointer; color: var(--text);
+  }
+  .dropdown .item span { flex: 1; }
+  .dropdown .item svg { width: 16px; height: 16px; visibility: hidden; }
+  .dropdown .item.active { background: var(--hover); }
+  .dropdown .item.on { color: var(--accent); }
+  .dropdown .item.on svg { visibility: visible; }
   .setting .result { margin-top: 4px; }
   .engine.on .radio::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 </style>
@@ -269,6 +326,9 @@
   <a href="cid:marcadores" id="nav-bookmarks">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 3h12v18l-6-4-6 4z"/></svg>
     Marcadores</a>
+  <a href="cid:contrasenas" id="nav-passwords">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.8-9.8"/><path d="m16 7 3 3"/><path d="m19 4 2 2"/></svg>
+    Contraseñas</a>
   <a href="cid:descargas" id="nav-downloads">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
     Descargas</a>
@@ -282,6 +342,7 @@
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
     Configuración</a>
 </nav>
+<div class="version" id="version" hidden><span>Versión</span> {{VERSION}}</div>
 <main>
   <header>
     <h1 id="title"></h1>
@@ -303,6 +364,11 @@ const list = document.getElementById('list');
 const q = document.getElementById('q');
 
 const ICONS = {
+  key: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.8-9.8"/><path d="m16 7 3 3"/><path d="m19 4 2 2"/></svg>',
+  eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+  eyeOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-2.2 3.2"/><path d="M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="m3 3 18 18"/></svg>',
+  copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/></svg>',
   dots: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>',
   x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
   pen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
@@ -327,6 +393,76 @@ function el(tag, cls, text) {
   if (cls) e.className = cls;
   if (text !== undefined) e.textContent = text;  // never HTML from websites
   return e;
+}
+
+// Dropdown in CID's style: dropdown([{value, label}], value, onchange). .value reads the choice.
+function dropdown(items, value, onchange) {
+  const box = el('div', 'dropdown');
+  const button = el('button');
+  button.type = 'button';
+  const label = el('span');
+  button.append(label);
+  button.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>');
+  const menu = el('div', 'menu');
+  menu.hidden = true;
+  box.append(button, menu);
+  let active = -1;
+  const rows = items.map((it, i) => {
+    const row = el('div', 'item');
+    row.append(el('span', null, it.label));
+    row.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>');
+    row.onmousemove = () => highlight(i);
+    row.onmousedown = e => e.preventDefault(); // keep the focus on the button
+    row.onclick = () => choose(i);
+    menu.append(row);
+    return row;
+  });
+  const show = () => {
+    const i = Math.max(0, items.findIndex(it => it.value === value));
+    label.textContent = items[i] ? items[i].label : '';
+    rows.forEach((r, j) => r.classList.toggle('on', items[j].value === value));
+  };
+  const highlight = i => {
+    active = i;
+    rows.forEach((r, j) => r.classList.toggle('active', j === i));
+    if (rows[i]) rows[i].scrollIntoView({ block: 'nearest' });
+  };
+  const close = () => {
+    menu.hidden = true;
+    box.classList.remove('open');
+    document.removeEventListener('mousedown', outside, true);
+  };
+  const outside = e => { if (!box.contains(e.target)) close(); };
+  const open = () => {
+    menu.hidden = false;
+    box.classList.add('open');
+    highlight(Math.max(0, items.findIndex(it => it.value === value)));
+    document.addEventListener('mousedown', outside, true);
+  };
+  const choose = i => {
+    close();
+    if (!items[i] || items[i].value === value) return;
+    value = items[i].value;
+    show();
+    onchange(value);
+  };
+  button.onclick = () => (menu.hidden ? open() : close());
+  button.onblur = close;
+  button.onkeydown = e => {
+    if (menu.hidden) {
+      if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) { e.preventDefault(); open(); }
+      return;
+    }
+    if (e.key === 'ArrowDown') highlight(Math.min(items.length - 1, active + 1));
+    else if (e.key === 'ArrowUp') highlight(Math.max(0, active - 1));
+    else if (e.key === 'Enter' || e.key === ' ') choose(active);
+    else if (e.key === 'Escape' || e.key === 'Tab') { if (e.key === 'Escape') e.stopPropagation(); close(); return; }
+    else return;
+    e.preventDefault();
+  };
+  Object.defineProperty(box, 'value', { get: () => value });
+  show();
+  return box;
 }
 
 function host(url) {
@@ -689,6 +825,187 @@ function loadDownloads() {
   });
 }
 
+// ---- Passwords ----
+let passwords = [];
+let pwState = { available: true, offerToSave: true };
+const revealed = new Map(); // id → password, while shown
+
+// Copies without the clipboard API (it needs a secure page).
+function copyText(text) {
+  const area = el('textarea');
+  area.value = text;
+  area.style.cssText = 'position:fixed;opacity:0';
+  document.body.append(area);
+  area.select();
+  document.execCommand('copy');
+  area.remove();
+}
+
+function passwordRow(p) {
+  const row = el('div', 'row');
+  const secret = el('span', 'secret', '••••••••••');
+  const showSecret = () => {
+    const shown = revealed.has(p.id);
+    secret.textContent = shown ? revealed.get(p.id) : '••••••••••';
+    secret.className = 'secret' + (shown ? ' shown' : '');
+    eye.innerHTML = ICONS[shown ? 'eyeOff' : 'eye'];
+    eye.title = shown ? 'Ocultar contraseña' : 'Mostrar contraseña';
+  };
+  const eye = tool('eye', 'Mostrar contraseña', async () => {
+    if (revealed.has(p.id)) revealed.delete(p.id);
+    else {
+      const r = await api('passwords/reveal', { id: p.id });
+      if (r.error) return;
+      revealed.set(p.id, r.password);
+    }
+    showSecret();
+  });
+  const site = el('a', 'site', p.site);
+  site.href = p.url;
+  site.title = p.url;
+  const tools = el('div', 'tools');
+  tools.append(
+    eye,
+    tool('copy', 'Copiar contraseña', async () => {
+      const r = await api('passwords/reveal', { id: p.id });
+      if (r.error) return;
+      copyText(r.password);
+      secret.textContent = 'Copiada';
+      secret.className = 'secret done';
+      setTimeout(showSecret, 1200);
+    }),
+    tool('pen', 'Editar', () => editPassword(p)),
+    tool('trash', 'Eliminar', async () => {
+      if (!await confirmDialog('¿Eliminar la contraseña?', p.site + (p.username ? ' · ' + p.username : ''), 'Eliminar'))
+        return;
+      revealed.delete(p.id);
+      api('passwords/remove', { id: p.id }).then(loadPasswords);
+    }));
+  row.append(favicon(p.url), site, el('span', 'user', p.username || 'Sin usuario'), secret, tools);
+  showSecret();
+  return row;
+}
+
+// The add and edit dialog: resolves when saved or cancelled.
+function passwordDialog(title, p, save) {
+  return new Promise(resolve => {
+    const shade = el('div', 'shade');
+    const box = el('form', 'dialog form');
+    const field = (label, input) => { const l = el('label', null, label); box.append(l, input); return input; };
+    const input = (value, type = 'text') => { const i = el('input'); i.type = type; i.value = value || ''; i.spellcheck = false; i.autocomplete = 'off'; return i; };
+    box.append(el('h3', null, title));
+    const site = field('Sitio web', input(p ? p.url : ''));
+    if (p) site.readOnly = true;
+    else site.placeholder = 'https://ejemplo.com';
+    const user = field('Usuario', input(p ? p.username : ''));
+    const wrap = el('div', 'with-tool');
+    const pass = input(p ? p.password : '', 'password');
+    const eye = tool('eye', 'Mostrar contraseña', () => {
+      pass.type = pass.type === 'password' ? 'text' : 'password';
+      eye.innerHTML = ICONS[pass.type === 'password' ? 'eye' : 'eyeOff'];
+    });
+    wrap.append(pass, eye);
+    field('Contraseña', wrap);
+    const note = field('Nota', el('textarea'));
+    note.value = p ? p.note : '';
+    const error = el('p', 'error');
+    error.hidden = true;
+    const buttons = el('div', 'buttons');
+    const no = el('button', null, 'Cancelar');
+    no.type = 'button';
+    const yes = el('button', 'danger', 'Guardar');
+    buttons.append(no, yes);
+    box.append(error, buttons);
+    const done = v => { shade.remove(); resolve(v); };
+    no.onclick = () => done(false);
+    shade.onmousedown = e => { if (e.target === shade) done(false); };
+    shade.onkeydown = e => { if (e.key === 'Escape') done(false); };
+    box.onsubmit = async e => {
+      e.preventDefault();
+      if (!pass.value) { error.textContent = 'Escribe la contraseña.'; error.hidden = false; pass.focus(); return; }
+      yes.disabled = true;
+      const message = await save({ url: site.value.trim(), username: user.value, password: pass.value, note: note.value });
+      yes.disabled = false;
+      if (message) { error.textContent = message; error.hidden = false; return; }
+      done(true);
+    };
+    shade.append(box);
+    document.body.append(shade);
+    (p ? pass : site).focus();
+  });
+}
+
+async function editPassword(p) {
+  const r = await api('passwords/reveal', { id: p.id });
+  if (r.error) return;
+  const saved = await passwordDialog('Editar contraseña', { ...p, password: r.password, note: r.note }, async v => {
+    const r = await api('passwords/change', { id: p.id, username: v.username, password: v.password, note: v.note });
+    return r.error ? 'No se ha podido guardar. ¿Ya hay otra contraseña con ese usuario en esta web?' : '';
+  });
+  if (saved) { revealed.delete(p.id); loadPasswords(); }
+}
+
+async function addPassword() {
+  const saved = await passwordDialog('Añadir contraseña', null, async v => {
+    const r = await api('passwords/add', v);
+    if (r.error === 'url') return 'Escribe la dirección de la web, por ejemplo https://ejemplo.com.';
+    return r.error ? 'No se ha podido guardar. ¿Ya hay una contraseña con ese usuario en esa web?' : '';
+  });
+  if (saved) loadPasswords();
+}
+
+function offerCard() {
+  const sw = toggle(pwState.offerToSave, pwState.offerToSave ? 'Desactivar' : 'Activar', on => {
+    sw.classList.toggle('on', on);
+    api('passwords/set', { on: on ? 1 : 0 }).then(r => { pwState.offerToSave = r.offerToSave; });
+  });
+  const { row } = settingRow('Ofrecer guardar contraseñas',
+    'Al iniciar sesión en una web, CID pregunta si quieres guardar la contraseña, y la rellena la próxima vez. Se guardan solo en este equipo.',
+    sw);
+  const card = el('div', 'card');
+  card.append(row);
+  return card;
+}
+
+function showPasswords() {
+  if (!pwState.available) {
+    empty('key', 'El gestor de contraseñas no está disponible', 'Solo funciona con las extensiones de Chrome activadas (Configuración → Sistema → «Extensiones de Chrome»): ahora CID funciona en modo ligero.');
+    document.getElementById('clear').hidden = true;
+    return;
+  }
+  const filter = q.value.trim().toLowerCase();
+  const shown = passwords.filter(p => !filter || p.site.toLowerCase().includes(filter) || p.username.toLowerCase().includes(filter));
+  const more = el('p', 'note');
+  more.append('Para traerlas de Brave o Chrome, o para llevártelas a otro navegador, ve a ');
+  const to = el('a', null, 'Importar y exportar');
+  to.href = 'cid:importar';
+  to.style.color = 'var(--accent)';
+  more.append(to, '.');
+  if (!shown.length) {
+    filter ? empty('key', 'Sin resultados', 'Ninguna contraseña coincide con «' + q.value + '».')
+           : empty('key', 'Aún no tienes contraseñas guardadas', 'Cuando inicies sesión en una web, CID te ofrecerá guardarla. También puedes añadirlas tú o traerlas de Brave o Chrome.');
+    if (!filter) list.prepend(offerCard());
+    if (!filter) list.append(more);
+    return;
+  }
+  const card = el('div', 'card');
+  card.append(...shown.map(passwordRow));
+  const count = filter ? 'Resultados' : shown.length === 1 ? '1 contraseña guardada' : shown.length + ' contraseñas guardadas';
+  list.replaceChildren(...(filter ? [] : [offerCard()]), el('h2', null, count), card, more);
+}
+
+function loadPasswords() {
+  return api('passwords').then(state => {
+    pwState = state;
+    if (!state.available) return showPasswords();
+    return api('passwords/list').then(r => {
+      if (r.error) { empty('key', 'No se han podido leer las contraseñas', 'Vuelve a intentarlo en un momento.'); return; }
+      passwords = r.items;
+      showPasswords();
+    });
+  });
+}
+
 // ---- Import and export ----
 const ARROW_IN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>';
 const ARROW_OUT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M5 21h14"/></svg>';
@@ -723,7 +1040,94 @@ function transferCard(icon, title, text, button, run) {
 
 const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
 
-function showTransfer() {
+
+// In Chrome style only: there Chromium's password manager does the work (see passwords.h).
+function lightModeNote(what) {
+  const settings = el('a', 'primary', 'Ir a Configuración');
+  settings.href = 'cid:configuracion';
+  const actions = el('div', 'ext-actions');
+  actions.append(settings);
+  return [el('p', 'note', what + ' Actívalas en Configuración → Sistema → «Extensiones de Chrome» y reinicia CID.'), actions];
+}
+
+// Chromium's importer found passwords already saved with another value: which to replace.
+function conflictsDialog(r) {
+  return new Promise(resolve => {
+    const shade = el('div', 'shade');
+    const box = el('div', 'dialog');
+    const items = el('div', 'conflicts');
+    const boxes = r.entries.map(e => {
+      const label = el('label');
+      const check = el('input');
+      check.type = 'checkbox';
+      check.value = e.id;
+      label.append(check, el('span', null, host(e.url) || e.url), el('span', 'user', e.username));
+      items.append(label);
+      return check;
+    });
+    const buttons = el('div', 'buttons');
+    const no = el('button', null, 'No reemplazar');
+    const yes = el('button', 'danger', 'Reemplazar las marcadas');
+    const done = v => { shade.remove(); resolve(v); };
+    no.onclick = () => done([]);
+    yes.onclick = () => done(boxes.filter(b => b.checked).map(b => b.value));
+    buttons.append(no, yes);
+    box.append(el('h3', null, 'Algunas ya estaban guardadas'),
+               el('p', null, 'Ya tienes una contraseña distinta para estas webs y usuarios. Marca las que quieres sustituir por las del archivo.'),
+               items, buttons);
+    shade.append(box);
+    document.body.append(shade);
+  });
+}
+
+function importSummary(r) {
+  const failed = r.status === 'SUCCESS' ? r.entries.length : 0;
+  switch (r.status) {
+  case 'SUCCESS':
+    if (!r.imported && !failed) return { text: '«' + r.file + '» no tiene contraseñas nuevas.' };
+    return { bad: !r.imported, text: (r.imported ? 'Importadas ' + plural(r.imported, 'contraseña', 'contraseñas') + ' de «' + r.file + '».' : 'No se ha importado ninguna contraseña de «' + r.file + '».') +
+                                     (failed ? ' ' + plural(failed, 'fila no tenía', 'filas no tenían') + ' un formato válido.' : '') };
+  case 'BAD_FORMAT': return { bad: true, text: '«' + r.file + '» no tiene el formato de contraseñas de Brave o Chrome.' };
+  case 'MAX_FILE_SIZE': return { bad: true, text: '«' + r.file + '» es demasiado grande.' };
+  case 'NUM_PASSWORDS_EXCEEDED': return { bad: true, text: '«' + r.file + '» tiene demasiadas contraseñas (como mucho, 3000).' };
+  default: return { bad: true, text: 'No se ha podido importar «' + r.file + '».' };
+  }
+}
+
+function passwordsTransfer(pw) {
+  if (!pw.available)
+    return lightModeNote('El gestor de contraseñas solo funciona con las extensiones de Chrome activadas, y ahora CID funciona en modo ligero.');
+  const grid = el('div', 'transfer');
+  grid.append(
+    transferCard(ICONS.key, 'Importar contraseñas',
+      'Desde el archivo CSV que exportan Brave, Chrome o Edge. Se añaden a tus contraseñas; si alguna ya estaba guardada con otro valor, te pregunta si quieres sustituirla.',
+      'Elegir archivo…', async () => {
+        let r = await api('passwords/import');
+        if (r.cancelled) return r;
+        if (r.error === 'format') return { bad: true, text: '«' + r.file + '» no es un archivo de contraseñas.' };
+        if (r.error) return { bad: true, text: 'No se ha podido importar «' + r.file + '».' };
+        if (r.status === 'CONFLICTS') {
+          const replace = await conflictsDialog(r);
+          const file = r.file;
+          r = await api('passwords/import/continue', { replace: replace.join(',') });
+          if (r.error) return { bad: true, text: 'No se ha podido importar «' + file + '».' };
+          r.file = file;
+        }
+        return importSummary(r);
+      }),
+    transferCard(ARROW_OUT, 'Exportar contraseñas',
+      'Guárdalas en un archivo CSV con el formato de Brave y Chrome, para llevarlas a otro navegador. El archivo no va cifrado: bórralo cuando las hayas importado.',
+      'Guardar archivo…', async () => {
+        const r = await api('passwords/export');
+        if (r.cancelled) return r;
+        if (r.error) return { bad: true, text: 'No se ha podido guardar «' + r.file + '».' };
+        return { text: 'Guardadas ' + plural(r.count, 'contraseña', 'contraseñas') + ' en «' + r.file + '».' };
+      }));
+  return [grid, el('p', 'note', 'En Brave: abre brave://password-manager/settings y pulsa «Exportar contraseñas».')];
+}
+
+async function showTransfer() {
+  const pw = await api('passwords');
   const grid = el('div', 'transfer');
   grid.append(
     transferCard(ARROW_IN, 'Importar marcadores',
@@ -746,7 +1150,8 @@ function showTransfer() {
         return { text: 'Guardados ' + plural(r.count, 'marcador', 'marcadores') + ' en «' + r.file + '».' };
       }));
   const note = el('p', 'note', 'En Brave: Menú ☰ → Marcadores → Gestor de marcadores → ⋮ → Exportar marcadores. Las carpetas se importan todas juntas en la barra.');
-  list.replaceChildren(grid, note);
+  list.replaceChildren(el('h2', null, 'Marcadores'), grid, note,
+                       el('h2', null, 'Contraseñas'), ...passwordsTransfer(pw));
 }
 
 // ---- Extensions ----
@@ -858,13 +1263,8 @@ function settingRow(name, desc, control) {
 }
 
 function languageCard(lang) {
-  const select = el('select');
-  for (const l of lang.items) {
-    const o = el('option', null, l.name);
-    o.value = l.code;
-    select.append(o);
-  }
-  select.value = lang.chosen;
+  const select = dropdown(lang.items.map(l => ({ value: l.code, label: l.name })), lang.chosen,
+                         code => api('language/set', { code }).then(refresh));
   const { row, text } = settingRow('Idioma del navegador',
     'El de CID y sus menús, y el que piden las webs.',
     select);
@@ -875,7 +1275,6 @@ function languageCard(lang) {
     status.textContent = pending ? 'Se aplicará al reiniciar CID. Las pestañas abiertas se recuperan.' : '';
     restart.hidden = !pending;
   };
-  select.onchange = () => api('language/set', { code: select.value }).then(refresh);
   restart.onclick = () => { restart.disabled = true; status.textContent = 'Reiniciando…'; api('restart'); };
   text.append(status, restart);
   refresh();
@@ -931,7 +1330,7 @@ function chromeStyleCard(cs) {
     api('chromestyle/set', { on: on ? 1 : 0 }).then(() => refresh(on));
   });
   const { row, text } = settingRow('Extensiones de Chrome',
-    'Permite instalar extensiones de la Chrome Web Store. Usa algo más de memoria (en torno a un 10 %): desactívalo para un CID más ligero, sin extensiones.',
+    'Permite instalar extensiones de la Chrome Web Store y guardar contraseñas. Usa algo más de memoria (en torno a un 10 %): desactívalo para un CID más ligero, sin extensiones ni gestor de contraseñas.',
     sw);
   restart.onclick = () => { restart.disabled = true; status.textContent = 'Reiniciando…'; api('restart'); };
   text.append(status, restart);
@@ -957,6 +1356,28 @@ function privacyCard() {
   };
   const card = el('div', 'card');
   card.append(row);
+  return card;
+}
+
+function passwordsCard(pw) {
+  const card = el('div', 'card');
+  if (!pw.available) {
+    const { row } = settingRow('Gestor de contraseñas',
+      'Solo funciona con las extensiones de Chrome activadas (Sistema → «Extensiones de Chrome»): ahora CID funciona en modo ligero.');
+    card.append(row);
+    return card;
+  }
+  const sw = toggle(pw.offerToSave, pw.offerToSave ? 'Desactivar' : 'Activar',
+    on => api('passwords/set', { on: on ? 1 : 0 }).then(loadSettings));
+  const offer = settingRow('Ofrecer guardar contraseñas',
+    'Al iniciar sesión en una web, CID pregunta si quieres guardar la contraseña, y la rellena la próxima vez. Se guardan solo en este equipo.',
+    sw);
+  const manage = el('a', 'action', 'Gestionar');
+  manage.href = 'cid:contrasenas';
+  const saved = settingRow('Contraseñas guardadas',
+    'Consulta, copia, edita o borra las que tienes guardadas, y añade otras.',
+    manage);
+  card.append(offer.row, saved.row);
   return card;
 }
 
@@ -987,7 +1408,7 @@ function defaultCard(def) {
   return card;
 }
 
-function showSettings(data, lang, appearance, hw, def, cs) {
+function showSettings(data, lang, appearance, hw, def, cs, pw) {
   const card = el('div', 'card');
   for (const e of data.items) {
     const row = el('div', 'ext engine' + (e.id === data.current ? ' on' : ''));
@@ -1010,33 +1431,44 @@ function showSettings(data, lang, appearance, hw, def, cs) {
     card,
     el('h2', null, 'Apariencia'), appearanceCard(appearance),
     el('h2', null, 'Idioma'), languageCard(lang),
+    el('h2', null, 'Contraseñas'), passwordsCard(pw),
     el('h2', null, 'Privacidad'), privacyCard(),
     el('h2', null, 'Sistema'), systemCard(hw), chromeStyleCard(cs));
 }
 
 function loadSettings() {
-  return Promise.all([api('search'), api('language'), api('appearance'), api('hardware'), api('default'), api('chromestyle')])
-    .then(([search, lang, appearance, hw, def, cs]) => showSettings(search, lang, appearance, hw, def, cs));
+  return Promise.all([api('search'), api('language'), api('appearance'), api('hardware'), api('default'), api('chromestyle'), api('passwords')])
+    .then(([search, lang, appearance, hw, def, cs, pw]) => showSettings(search, lang, appearance, hw, def, cs, pw));
 }
 
 // ---- Startup ----
 const MODE = HISTORY ? 'history' : location.href.startsWith('cid:importar') ? 'import'
            : location.href.startsWith('cid:descargas') ? 'downloads'
            : location.href.startsWith('cid:extensiones') ? 'extensions'
-           : location.href.startsWith('cid:configuracion') ? 'settings' : 'bookmarks';
+           : location.href.startsWith('cid:configuracion') ? 'settings'
+           : location.href.startsWith('cid:contrasenas') ? 'passwords' : 'bookmarks';
 let timer = 0;
 function search() {
   clearTimeout(timer);
-  timer = setTimeout(() => HISTORY ? loadHistory(true) : MODE === 'downloads' ? showDownloads() : showBookmarks(), 120);
+  timer = setTimeout(() => HISTORY ? loadHistory(true) : MODE === 'downloads' ? showDownloads()
+                           : MODE === 'passwords' ? showPasswords() : showBookmarks(), 120);
 }
 q.addEventListener('input', search);
 
-document.title = { history: 'Historial', bookmarks: 'Marcadores', downloads: 'Descargas', import: 'Importar y exportar', extensions: 'Extensiones', settings: 'Configuración' }[MODE];
+document.title = { history: 'Historial', bookmarks: 'Marcadores', passwords: 'Contraseñas', downloads: 'Descargas', import: 'Importar y exportar', extensions: 'Extensiones', settings: 'Configuración' }[MODE];
 document.getElementById('title').textContent = document.title;
-document.getElementById({ history: 'nav-history', bookmarks: 'nav-bookmarks', downloads: 'nav-downloads', import: 'nav-import', extensions: 'nav-extensions', settings: 'nav-settings' }[MODE]).classList.add('on');
-q.placeholder = HISTORY ? 'Buscar en el historial' : MODE === 'downloads' ? 'Buscar en las descargas' : 'Buscar en marcadores';
+document.getElementById({ history: 'nav-history', bookmarks: 'nav-bookmarks', passwords: 'nav-passwords', downloads: 'nav-downloads', import: 'nav-import', extensions: 'nav-extensions', settings: 'nav-settings' }[MODE]).classList.add('on');
+q.placeholder = HISTORY ? 'Buscar en el historial' : MODE === 'downloads' ? 'Buscar en las descargas'
+              : MODE === 'passwords' ? 'Buscar contraseñas' : 'Buscar en marcadores';
 document.querySelector('.search').style.visibility = MODE === 'import' || MODE === 'extensions' || MODE === 'settings' ? 'hidden' : '';
 document.getElementById('clear').hidden = !HISTORY;
+document.getElementById('version').hidden = MODE !== 'settings';
+if (MODE === 'passwords') {
+  const add = document.getElementById('clear');
+  add.textContent = 'Añadir contraseña';
+  add.hidden = false;
+  add.onclick = addPassword;
+}
 if (MODE === 'downloads') {
   const clear = document.getElementById('clear');
   clear.textContent = 'Borrar lista';
@@ -1049,10 +1481,11 @@ if (MODE === 'downloads') {
 const refresh = () => MODE === 'history' ? loadHistory(true) : MODE === 'bookmarks' ? loadBookmarks()
                     : MODE === 'downloads' ? loadDownloads()
                     : MODE === 'extensions' ? loadExtensions()
-                    : MODE === 'settings' ? loadSettings() : showTransfer();
+                    : MODE === 'settings' ? loadSettings()
+                    : MODE === 'passwords' ? loadPasswords() : showTransfer();
 // Refresh when returning to the tab (may have changed from the bar or another window).
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && MODE !== 'import' && !document.querySelector('.rename')) refresh();
+  if (!document.hidden && MODE !== 'import' && !document.querySelector('.rename, .shade')) refresh();
 });
 refresh();
 

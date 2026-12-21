@@ -30,6 +30,7 @@ enum class Kind {
     Folder,
     Trash,
     List,
+    Key,
 };
 
 QIcon icon(Kind kind);

@@ -13,7 +13,8 @@ class WebProfile;
 //  - cid:historial   history, like Brave's: grouped by day, with search.
 //  - cid:marcadores  bookmarks: rename, remove and reorder by dragging.
 //  - cid:descargas   downloads, like Brave's: grouped by day, with search, live progress.
-//  - cid:importar    import and export bookmarks (Brave, Chrome… HTML file).
+//  - cid:contrasenas saved passwords (Chromium's password manager, shown by CID).
+//  - cid:importar    import and export bookmarks (Brave, Chrome… HTML file) and passwords (CSV).
 //  - cid:extensiones the translator (preinstalled); Chrome extensions, when CEF allows them.
 //  - cid:configuracion settings.
 // Pages request data from cid:api/… with a secret key only they know (embedded
@@ -31,6 +32,7 @@ public:
     static QUrl downloadsUrl();
     static QUrl extensionsUrl();
     static QUrl settingsUrl();
+    static QUrl passwordsUrl();
     static bool isLibraryPage(const QUrl &url);
 
     void requestStarted(SchemeJob *job);
@@ -45,5 +47,6 @@ private:
     void exportBookmarks(SchemeJob *job);
     class Args; // cid:api/… parameters
     void extensions(SchemeJob *job, const QString &call, const Args &arg);
+    void passwords(SchemeJob *job, const QString &call, const Args &arg);
     void downloads(SchemeJob *job, const QString &call, const Args &arg);
 };

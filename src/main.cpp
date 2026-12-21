@@ -6,6 +6,7 @@
 #include "extensions.h"
 #include "language.h"
 #include "uilanguage.h"
+#include "passwords.h"
 #include "profile.h"
 #include "style.h"
 
@@ -187,6 +188,7 @@ CID_NOINLINE int cidMain(int argc, char *argv[])
 
     // Pages must be closed before the profile and Chromium.
     qDeleteAll(BrowserWindow::all());
+    Passwords::shutdown();
     destroyPersistentProfile();
     Engine::shutdown();
     if (const QStringList *args = BrowserWindow::restartArgs())

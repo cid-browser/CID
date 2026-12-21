@@ -42,6 +42,15 @@ ExtensionPopup::ExtensionPopup(BrowserWindow *window, QWidget *anchor, const QUr
     // would make it the extension's "current window" instead of the tab. Extension pages
     // have their APIs in either style.
     m_view->setAlloyStyle();
+    m_view->setAutoResize(kMinSize, kMaxSize);
+    // The blank page a view starts with has a size too: only the popup's counts.
+    connect(m_view, &WebView::autoResized, this, [this, url](const QSize &size) {
+        if (m_view->url().scheme() != url.scheme())
+            return;
+        m_autoResized = true;
+        m_fit.stop();
+        resizeTo(size);
+    });
     m_view->addScript({QStringLiteral("cid-extension-compat"), Extensions::compatScript(windowId)});
     m_view->setFixedSize(kStartSize);
     box->addWidget(m_view);
@@ -60,15 +69,22 @@ ExtensionPopup::ExtensionPopup(BrowserWindow *window, QWidget *anchor, const QUr
 
 void ExtensionPopup::fit()
 {
+    if (m_autoResized)
+        return;
     QPointer<ExtensionPopup> self = this;
     m_view->runJavaScript(QString::fromLatin1(kMeasure), true, [self](const QVariant &result) {
         const QVariantList size = result.toList();
-        if (!self || size.size() != 2)
+        if (!self || self->m_autoResized || size.size() != 2)
             return;
-        const QSize wanted = QSize(size.at(0).toInt(), size.at(1).toInt()).expandedTo(kMinSize).boundedTo(kMaxSize);
-        if (wanted == self->m_view->size())
-            return;
-        self->m_view->setFixedSize(wanted);
-        self->setBubbleWidth(wanted.width() + 2 * kMargin + 2);
+        self->resizeTo(QSize(size.at(0).toInt(), size.at(1).toInt()));
     });
+}
+
+void ExtensionPopup::resizeTo(QSize size)
+{
+    size = size.expandedTo(kMinSize).boundedTo(kMaxSize);
+    if (size == m_view->size())
+        return;
+    m_view->setFixedSize(size);
+    setBubbleWidth(size.width() + 2 * kMargin + 2);
 }

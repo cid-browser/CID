@@ -334,6 +334,13 @@ public:
             m_view->onAddress(urlFromCef(url));
     }
 
+    bool OnAutoResize(CefRefPtr<CefBrowser>, const CefSize &size) override
+    {
+        if (m_view)
+            emit m_view->autoResized(QSize(size.width, size.height));
+        return true;
+    }
+
     void OnTitleChange(CefRefPtr<CefBrowser>, const CefString &title) override
     {
         if (m_view)
@@ -825,6 +832,9 @@ void WebView::browserCreated(CefRefPtr<CefBrowser> browser)
     m_creating = false;
     Engine::trace("browser created");
     m_devtoolsRegistration = browser->GetHost()->AddDevToolsMessageObserver(m_client);
+    if (m_autoMax.isValid())
+        browser->GetHost()->SetAutoResizeEnabled(true, CefSize(m_autoMin.width(), m_autoMin.height()),
+                                                 CefSize(m_autoMax.width(), m_autoMax.height()));
     fitBrowser();
     if (m_zoom != 1.0)
         setZoomFactor(m_zoom);

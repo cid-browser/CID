@@ -131,6 +131,9 @@ public:
     void addScript(const WebProfile::Script &script) { m_ownScripts << script; }
     // Chromium's Alloy style for this page whatever the setting (before it is shown).
     void setAlloyStyle() { m_alloy = true; }
+    // The page takes the size its content asks for, within these limits, as Chrome's
+    // extension popups do: autoResized() gives it. Before the page loads.
+    void setAutoResize(const QSize &min, const QSize &max) { m_autoMin = min; m_autoMax = max; }
     // The id extensions know its window by (chrome.windows); 0 if there's no page yet.
     void windowId(std::function<void(int id)> done);
 
@@ -148,6 +151,7 @@ signals:
     void loadFinished(bool ok);
     void linkHovered(const QString &url);
     void windowCloseRequested(); // window.close() from the page
+    void autoResized(const QSize &size); // see setAutoResize()
     void fullScreenRequested(bool on);
     void permissionRequested(const PermissionRequest &request);
     // Right click → Inspect, at that point of the page.
@@ -209,6 +213,7 @@ private:
     QWidget *m_host; // native window the browser is a child of
     bool m_creating = false;
     bool m_alloy = false;
+    QSize m_autoMin, m_autoMax; // auto-resize, when set
     bool m_closeRequested = false;
     bool m_ready = false; // set up: loads may go through
     bool m_warming = false; // on the blank page it starts with: its events aren't shown

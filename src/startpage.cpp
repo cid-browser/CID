@@ -6,6 +6,7 @@
 #include "extensions.h"
 #include "searchengine.h"
 #include "language.h"
+#include "passwords.h"
 #include "uilanguage.h"
 #include "profile.h"
 #include "settings.h"
@@ -44,6 +45,7 @@ constexpr char kDownloadsPage[] = "descargas";
 constexpr char kImportPage[] = "importar";
 constexpr char kExtensionsPage[] = "extensiones";
 constexpr char kSettingsPage[] = "configuracion";
+constexpr char kPasswordsPage[] = "contrasenas";
 
 QUrl pageUrl(const char *page)
 {
@@ -169,12 +171,18 @@ QUrl StartPage::settingsUrl()
     return pageUrl(kSettingsPage);
 }
 
+QUrl StartPage::passwordsUrl()
+{
+    return pageUrl(kPasswordsPage);
+}
+
 bool StartPage::isLibraryPage(const QUrl &url)
 {
     if (url.scheme() != QLatin1String(kScheme))
         return false;
     const QString path = url.path();
-    for (const char *page : {kHistoryPage, kBookmarksPage, kDownloadsPage, kImportPage, kExtensionsPage, kSettingsPage}) {
+    for (const char *page : {kHistoryPage, kBookmarksPage, kPasswordsPage, kDownloadsPage, kImportPage, kExtensionsPage,
+                             kSettingsPage}) {
         if (path == QLatin1String(page))
             return true;
     }
@@ -210,6 +218,7 @@ void StartPage::requestStarted(SchemeJob *job)
     } else if (isLibraryPage(job->requestUrl())) {
         QByteArray html = UiLanguage::translateHtml(QStringLiteral("library"), readFile(QStringLiteral(":/src/library.html")));
         html.replace("{{KEY}}", secret().toLatin1());
+        html.replace("{{VERSION}}", QApplication::applicationVersion().toHtmlEscaped().toUtf8());
         job->reply("text/html", html);
     } else if (path == QLatin1String("logo.png")) {
         job->reply("image/png", readFile(QStringLiteral(":/assets/icons/cid-256.png")));
@@ -307,6 +316,8 @@ void StartPage::api(SchemeJob *job, const QString &call)
         if (WebProfile *profile = existingPersistentProfile())
             profile->deleteAllCookies();
         replyOk(job);
+    } else if (call == QLatin1String("passwords") || call.startsWith(QLatin1String("passwords/"))) {
+        passwords(job, call, arg);
     } else if (call == QLatin1String("bookmarks")) {
         QJsonArray items;
         for (const Library::Entry &e : library->bookmarks())
@@ -473,6 +484,102 @@ void StartPage::downloads(SchemeJob *job, const QString &call, const Args &arg)
         return;
     }
     replyOk(job);
+}
+
+void StartPage::passwords(SchemeJob *job, const QString &call, const Args &arg)
+{
+    // Chromium's password manager does the work (see passwords.h); its answers come later.
+    if (call == QLatin1String("passwords")) {
+        const bool available = Passwords::available();
+        replyJson(job, QJsonObject{{QStringLiteral("available"), available},
+                                   {QStringLiteral("offerToSave"), available && Passwords::offerToSave()}});
+        return;
+    }
+    if (!Passwords::available()) {
+        replyJson(job, QJsonObject{{QStringLiteral("error"), QStringLiteral("unavailable")}});
+        return;
+    }
+    QPointer<SchemeJob> guard(job);
+    auto reply = [guard](const QJsonValue &result, const QString &error) {
+        if (!guard)
+            return;
+        if (!error.isEmpty())
+            replyJson(guard, QJsonObject{{QStringLiteral("error"), error}});
+        else if (result.isArray())
+            replyJson(guard, QJsonObject{{QStringLiteral("items"), result}});
+        else
+            replyJson(guard, result.isObject() ? result.toObject() : QJsonObject{{QStringLiteral("ok"), result}});
+    };
+    if (call == QLatin1String("passwords/set")) {
+        Passwords::setOfferToSave(arg("on") == QLatin1String("1"));
+        replyJson(job, QJsonObject{{QStringLiteral("offerToSave"), Passwords::offerToSave()}});
+    } else if (call == QLatin1String("passwords/list")) {
+        Passwords::list(reply);
+    } else if (call == QLatin1String("passwords/reveal")) {
+        Passwords::reveal(arg("id").toInt(), reply);
+    } else if (call == QLatin1String("passwords/add")) {
+        QString typed = arg("url").trimmed();
+        if (!typed.contains(QLatin1String("://")))
+            typed.prepend(QLatin1String("https://")); // as the address bar would
+        const QUrl url(typed, QUrl::StrictMode);
+        if (!url.isValid() || url.host().isEmpty()
+            || (url.scheme() != QLatin1String("https") && url.scheme() != QLatin1String("http"))) {
+            replyJson(job, QJsonObject{{QStringLiteral("error"), QStringLiteral("url")}});
+            return;
+        }
+        Passwords::add(url.toString(), arg("username"), arg("password"), arg("note"), reply);
+    } else if (call == QLatin1String("passwords/change")) {
+        Passwords::change(arg("id").toInt(), arg("username"), arg("password"), arg("note"), reply);
+    } else if (call == QLatin1String("passwords/remove")) {
+        Passwords::remove(arg("id").toInt(), reply);
+    } else if (call == QLatin1String("passwords/import")) {
+        askThen(this, job, [] {
+            return QFileDialog::getOpenFileName(
+                QApplication::activeWindow(), tr("Importar contraseñas"),
+                QStandardPaths::writableLocation(QStandardPaths::DownloadLocation),
+                tr("Contraseñas CSV (*.csv);;Todos los ficheros (*)"));
+        }, [](SchemeJob *job, const QString &path) {
+            const QString file = QFileInfo(path).fileName();
+            if (!Passwords::isPasswordsCsv(path)) {
+                replyJson(job, QJsonObject{{QStringLiteral("file"), file}, {QStringLiteral("error"), QStringLiteral("format")}});
+                return;
+            }
+            QPointer<SchemeJob> guard(job);
+            Passwords::importFile(path, [guard, file](const QJsonValue &result, const QString &error) {
+                if (!guard)
+                    return;
+                QJsonObject answer = error.isEmpty() ? result.toObject() : QJsonObject{{QStringLiteral("error"), error}};
+                answer.insert(QStringLiteral("file"), file);
+                replyJson(guard, answer);
+            });
+        });
+    } else if (call == QLatin1String("passwords/import/continue")) {
+        QList<int> replace;
+        for (const QString &id : arg("replace").split(QLatin1Char(','), Qt::SkipEmptyParts))
+            replace << id.toInt();
+        Passwords::continueImport(replace, reply);
+    } else if (call == QLatin1String("passwords/export")) {
+        askThen(this, job, [] {
+            // Brave's name: Brave Passwords.csv
+            return QFileDialog::getSaveFileName(
+                QApplication::activeWindow(), tr("Exportar contraseñas"),
+                QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + QLatin1Char('/')
+                    + tr("Contraseñas de CID.csv"),
+                tr("Contraseñas CSV (*.csv)"));
+        }, [](SchemeJob *job, const QString &path) {
+            QPointer<SchemeJob> guard(job);
+            const QString file = QFileInfo(path).fileName();
+            Passwords::exportTo(path, [guard, file](const QJsonValue &result, const QString &error) {
+                if (!guard)
+                    return;
+                QJsonObject answer = error.isEmpty() ? result.toObject() : QJsonObject{{QStringLiteral("error"), error}};
+                answer.insert(QStringLiteral("file"), file);
+                replyJson(guard, answer);
+            });
+        });
+    } else {
+        job->fail(SchemeJob::UrlNotFound);
+    }
 }
 
 void StartPage::extensions(SchemeJob *job, const QString &call, const Args &arg)

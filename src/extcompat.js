@@ -42,6 +42,16 @@
     ? { ...a, windowTypes: [...a.windowTypes, 'popup'] } : a);
 
   wrap(c.tabs, 'query', query);
+  // In Chrome a popup is no tab: tabs.getCurrent() gives nothing there, and extensions use
+  // that to tell their popup from the same page opened in a tab (Proton Pass then sizes
+  // itself to the window, 100 %, instead of asking for its popup's size). CID's popup is
+  // a page of its own, which Chromium sees as a tab.
+  if (W) {
+    c.tabs.getCurrent = function (cb) {
+      if (typeof cb === 'function') { cb(undefined); return; }
+      return Promise.resolve(undefined);
+    };
+  }
   const w = c.windows;
   if (!w) return;
   wrap(w, 'get', types, normal);
