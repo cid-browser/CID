@@ -14,6 +14,8 @@
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
+#include <QDragEnterEvent>
+#include <QMimeData>
 #include <QColor>
 #include <QDir>
 #include <QFileDialog>
@@ -37,6 +39,10 @@
 #endif
 #ifdef Q_OS_LINUX
 #include "x11window.h"
+#pragma push_macro("signals") // a GIO struct has a member called "signals"
+#undef signals
+#include <gio/gio.h>
+#pragma pop_macro("signals")
 #endif
 
 namespace {
@@ -734,6 +740,10 @@ WebView::WebView(WebProfile *profile, BrowserWindow *window)
     pal.setColor(QPalette::Window, kLoadingBackground);
     setPalette(pal);
     setFocusPolicy(Qt::StrongFocus);
+#ifdef Q_OS_LINUX
+    // Drops from other apps reach CID's window, not Chromium's (see pageDrag).
+    setAcceptDrops(true);
+#endif
     m_host = new NativeHost(this);
     m_client = new WebClient(this);
     m_translator = new PageTranslator(this);
@@ -961,6 +971,136 @@ void WebView::clickPage(double x, double y)
         devtools(QStringLiteral("Input.dispatchMouseEvent"),
                  {{QStringLiteral("type"), QLatin1String(type)}, {QStringLiteral("x"), x}, {QStringLiteral("y"), y},
                   {QStringLiteral("button"), QStringLiteral("left")}, {QStringLiteral("clickCount"), 1}});
+}
+
+namespace {
+#ifdef Q_OS_LINUX
+// Inside the Flatpak, files dragged from the desktop come through the document portal's
+// file transfer: the key in this format gives paths the sandbox can read.
+QStringList portalFiles(const QMimeData *mime)
+{
+    static const QString kFormat = QStringLiteral("application/vnd.portal.filetransfer");
+    if (!mime->hasFormat(kFormat))
+        return {};
+    const QByteArray key = mime->data(kFormat).split('\0').constFirst().trimmed();
+    if (key.isEmpty())
+        return {};
+    GDBusConnection *bus = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr);
+    if (!bus)
+        return {};
+    GVariantBuilder options;
+    g_variant_builder_init(&options, G_VARIANT_TYPE_VARDICT);
+    GVariant *reply = g_dbus_connection_call_sync(
+        bus, "org.freedesktop.portal.Documents", "/org/freedesktop/portal/documents",
+        "org.freedesktop.portal.FileTransfer", "RetrieveFiles",
+        g_variant_new("(sa{sv})", key.constData(), &options), G_VARIANT_TYPE("(as)"),
+        G_DBUS_CALL_FLAGS_NONE, 3000, nullptr, nullptr);
+    g_object_unref(bus);
+    QStringList files;
+    if (reply) {
+        GVariantIter *iter = nullptr;
+        const char *path = nullptr;
+        g_variant_get(reply, "(as)", &iter);
+        while (g_variant_iter_next(iter, "&s", &path))
+            files << QString::fromUtf8(path);
+        g_variant_iter_free(iter);
+        g_variant_unref(reply);
+    }
+    return files;
+}
+#endif
+
+// What another app drags, as the DevTools protocol's Input.DragData.
+QJsonObject dragData(const QMimeData *mime, Qt::DropActions actions)
+{
+    QJsonArray files, items;
+    QStringList uris;
+#ifdef Q_OS_LINUX
+    for (const QString &path : portalFiles(mime))
+        files.append(path);
+#endif
+    const bool fromPortal = !files.isEmpty(); // the URLs are then the host's paths, not ours
+    for (const QUrl &url : mime->urls()) {
+        if (!url.isLocalFile()) {
+            uris << url.toString(QUrl::FullyEncoded);
+        } else if (!fromPortal) {
+            const QFileInfo info(url.toLocalFile());
+            if (info.isFile() && info.isReadable() && !files.contains(info.absoluteFilePath()))
+                files.append(info.absoluteFilePath());
+        }
+    }
+    auto item = [&items](const QString &type, const QString &data) {
+        items.append(QJsonObject{{QStringLiteral("mimeType"), type}, {QStringLiteral("data"), data}});
+    };
+    if (files.isEmpty()) { // files alone, as Chrome gives them to pages
+        if (!uris.isEmpty())
+            item(QStringLiteral("text/uri-list"), uris.join(QStringLiteral("\r\n")));
+        if (mime->hasHtml())
+            item(QStringLiteral("text/html"), mime->html());
+        if (mime->hasText())
+            item(QStringLiteral("text/plain"), mime->text());
+        else if (!uris.isEmpty())
+            item(QStringLiteral("text/plain"), uris.constFirst());
+    }
+    if (files.isEmpty() && items.isEmpty())
+        return {};
+    int mask = 0; // DragOperationsMask: copy 1, link 2, move 16
+    if (actions & Qt::CopyAction)
+        mask |= 1;
+    if (actions & Qt::LinkAction)
+        mask |= 2;
+    if (actions & Qt::MoveAction)
+        mask |= 16;
+    QJsonObject data{{QStringLiteral("items"), items}, {QStringLiteral("dragOperationsMask"), mask ? mask : 1}};
+    if (!files.isEmpty())
+        data.insert(QStringLiteral("files"), files);
+    return data;
+}
+} // namespace
+
+// Linux: other apps drop onto CID's top-level window (the one with XdndAware), so Chromium's
+// window inside it never sees the drag. CID hands it to the page through the DevTools
+// protocol, as a real drag: the page gets dragenter/dragover/drop with the files.
+void WebView::dragEnterEvent(QDragEnterEvent *event)
+{
+    m_dragData = m_browser ? dragData(event->mimeData(), event->possibleActions()) : QJsonObject();
+    pageDrag(QStringLiteral("dragEnter"), event);
+}
+
+void WebView::dragMoveEvent(QDragMoveEvent *event)
+{
+    pageDrag(QStringLiteral("dragOver"), event);
+}
+
+void WebView::dragLeaveEvent(QDragLeaveEvent *)
+{
+    if (m_dragData.isEmpty())
+        return;
+    devtools(QStringLiteral("Input.dispatchDragEvent"),
+             {{QStringLiteral("type"), QStringLiteral("dragCancel")}, {QStringLiteral("x"), 0},
+              {QStringLiteral("y"), 0}, {QStringLiteral("data"), m_dragData}});
+    m_dragData = {};
+}
+
+void WebView::dropEvent(QDropEvent *event)
+{
+    pageDrag(QStringLiteral("drop"), event);
+    m_dragData = {};
+}
+
+void WebView::pageDrag(const QString &type, QDropEvent *event)
+{
+    if (m_dragData.isEmpty() || !m_browser) {
+        event->ignore();
+        return;
+    }
+    // Copy, as Chrome offers it to the system; the page decides what the drop does.
+    event->setDropAction(event->possibleActions() & Qt::CopyAction ? Qt::CopyAction : event->proposedAction());
+    event->accept();
+    const QPointF at = event->position() / (m_zoom > 0 ? m_zoom : 1.0); // CSS pixels
+    devtools(QStringLiteral("Input.dispatchDragEvent"),
+             {{QStringLiteral("type"), type}, {QStringLiteral("x"), at.x()}, {QStringLiteral("y"), at.y()},
+              {QStringLiteral("data"), m_dragData}});
 }
 
 void WebView::devtools(const QString &method, const QJsonObject &params,

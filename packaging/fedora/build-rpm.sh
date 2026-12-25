@@ -1,13 +1,14 @@
 #!/bin/bash
 # Builds the Fedora RPM installer in dist/rpm/RPMS/x86_64/.
 # Requires: rpm-build, cmake, ninja, qt6-qtbase-devel, glib2-devel, libX11-devel and wireproxy (for the WireGuard
-# VPN: the binary in build/wireproxy, in $WIREPROXY or on the PATH). CMake downloads CEF.
+# VPN: the binary in build/wireproxy, in $WIREPROXY or on the PATH). CMake downloads CEF, or uses
+# $CEF_ARCHIVE (CEF with H.264/AAC, from tools/cef-codecs/build.sh).
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 out=$root/dist/rpm
 version=$(sed -n 's/^project(CID VERSION \([0-9.]*\).*/\1/p' "$root/CMakeLists.txt")
 
-cmake -S "$root" -B "$out/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+cmake -S "$root" -B "$out/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr ${CEF_ARCHIVE:+"-DCEF_ARCHIVE=$CEF_ARCHIVE"}
 cmake --build "$out/build"
 rm -rf "$out/stage"
 DESTDIR="$out/stage" cmake --install "$out/build"

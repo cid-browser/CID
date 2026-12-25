@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(CID VERSION 0.1.4 DESCRIPTION "Minimal Chromium-based web browser" LANGUAGES C CXX)
+project(CID VERSION 0.1.5 DESCRIPTION "Minimal Chromium-based web browser" LANGUAGES C CXX)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
@@ -21,7 +21,24 @@ else()
     set(CEF_PLATFORM linux64)
 endif()
 set(CEF_ROOT "" CACHE PATH "Extracted CEF binary distribution (downloaded if empty)")
-if(NOT CEF_ROOT)
+# The official builds lack H.264/AAC: CEF_ARCHIVE names a minimal distribution built with
+# proprietary_codecs=true ffmpeg_branding=Chrome (tools/cef-codecs), extracted instead.
+set(CEF_ARCHIVE "" CACHE FILEPATH "CEF binary distribution archive to use instead of downloading")
+if(NOT CEF_ROOT AND CEF_ARCHIVE)
+    file(SHA256 "${CEF_ARCHIVE}" cef_archive_sum)
+    string(SUBSTRING "${cef_archive_sum}" 0 12 cef_archive_sum)
+    set(cef_dir "${CMAKE_BINARY_DIR}/_cef/archive-${cef_archive_sum}")
+    if(NOT EXISTS "${cef_dir}")
+        message(STATUS "Extracting CEF from ${CEF_ARCHIVE}")
+        file(ARCHIVE_EXTRACT INPUT "${CEF_ARCHIVE}" DESTINATION "${cef_dir}")
+    endif()
+    file(GLOB cef_found LIST_DIRECTORIES true "${cef_dir}/cef_binary_*")
+    if(NOT cef_found)
+        message(FATAL_ERROR "${CEF_ARCHIVE} is not a CEF binary distribution")
+    endif()
+    list(GET cef_found 0 cef_found)
+    set(CEF_ROOT "${cef_found}")
+elseif(NOT CEF_ROOT)
     set(cef_name "cef_binary_${CEF_VERSION}_${CEF_PLATFORM}_minimal")
     set(CEF_ROOT "${CMAKE_BINARY_DIR}/_cef/${cef_name}" CACHE PATH "" FORCE)
     if(NOT EXISTS "${CEF_ROOT}/cmake/FindCEF.cmake")
@@ -162,7 +179,7 @@ target_link_libraries(${CID_APP} PRIVATE Qt6::Widgets Qt6::Network libcef_dll_wr
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # GLib: engine.cpp drops a source of Chromium from its default context.
     find_package(PkgConfig REQUIRED)
-    pkg_check_modules(GLIB REQUIRED IMPORTED_TARGET glib-2.0)
+    pkg_check_modules(GLIB REQUIRED IMPORTED_TARGET glib-2.0 gio-2.0) # GIO: webview.cpp's document portal call
     # X11: Chromium's page windows inside CID's (src/x11window.cpp).
     pkg_check_modules(X11 REQUIRED IMPORTED_TARGET x11)
     target_link_libraries(${CID_APP} PRIVATE PkgConfig::GLIB PkgConfig::X11)

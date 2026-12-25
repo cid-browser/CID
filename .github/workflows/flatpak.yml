@@ -2,9 +2,9 @@
 # the CID-<version>.flatpak package as an artifact.
 name: Flatpak
 
+# Not on every push: the Flatpak needs CEF with H.264/AAC (tools/cef-codecs/build.sh, hours
+# of compiling), so it is built locally. Run by hand with a CEF_ARCHIVE it can reach.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 jobs:

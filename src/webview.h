@@ -168,9 +168,16 @@ protected:
     void resizeEvent(QResizeEvent *event) override;
     void focusInEvent(QFocusEvent *event) override;
     bool event(QEvent *event) override;
+    // Linux: files, links or text dropped on the page from another app (see pageDrag).
+    void dragEnterEvent(QDragEnterEvent *event) override;
+    void dragMoveEvent(QDragMoveEvent *event) override;
+    void dragLeaveEvent(QDragLeaveEvent *event) override;
+    void dropEvent(QDropEvent *event) override;
 
 private:
     friend class WebClient;
+
+    void pageDrag(const QString &type, QDropEvent *event);
 
     void createBrowser();
     void closeBrowser();
@@ -245,6 +252,7 @@ private:
     QList<std::function<void(int)>> m_waitingContext;
     bool m_creatingContext = false;
 
+    QJsonObject m_dragData; // what is being dragged over the page from another app
     QPointer<DevToolsView> m_devTools;
     bool m_devToolsOpen = false;
 };

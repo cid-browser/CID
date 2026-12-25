@@ -61,12 +61,13 @@ modules:
 
   - name: cid
     buildsystem: cmake-ninja
-    config-opts: [-DCMAKE_BUILD_TYPE=Release]
-    build-options:
-      build-args: [--share=network] # CMake downloads CEF
+    # CEF built with H.264/AAC (tools/cef-codecs), placed in cef/ by the script.
+    config-opts: [-DCMAKE_BUILD_TYPE=Release, -DCEF_ARCHIVE=/run/build/cid/cef-codecs.tar.bz2]
     post-install:
       - install -Dm644 packaging/flatpak/io.github.Mruiz_afk.CID.metainfo.xml -t /app/share/metainfo
     sources:
       - type: dir
         path: ../..
-        skip: [build, dist, out, .git, .flatpak-builder, packaging/flatpak/build, packaging/flatpak/repo]
+        skip: [build, dist, out, .git, .flatpak-builder, packaging/flatpak/build, packaging/flatpak/repo, packaging/flatpak/cef]
+      - type: file
+        path: cef/cef-codecs.tar.bz2
